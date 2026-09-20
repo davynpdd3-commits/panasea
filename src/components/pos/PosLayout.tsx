@@ -10,9 +10,18 @@ interface PosLayoutProps {
   products: ProductWithRelations[];
   addons: Addon[];
   initialHeldOrders: any[];
+  storeSettings?: any;
+  initialActiveShift?: any;
 }
 
-export function PosLayout({ categories, products, addons, initialHeldOrders }: PosLayoutProps) {
+export function PosLayout({
+  categories,
+  products,
+  addons,
+  initialHeldOrders,
+  storeSettings,
+  initialActiveShift,
+}: PosLayoutProps) {
   return (
     <PosProvider categories={categories} products={products} addons={addons}>
       <div className="flex h-full w-full flex-col md:flex-row overflow-hidden bg-cream">
@@ -20,9 +29,15 @@ export function PosLayout({ categories, products, addons, initialHeldOrders }: P
           <PosCatalog />
         </div>
         <div className="w-full md:w-[400px] lg:w-[450px] shrink-0 h-full flex flex-col bg-surface shadow-[-4px_0_12px_rgba(0,0,0,0.02)] z-10">
-          <PosCart initialHeldOrders={initialHeldOrders} />
+          <PosCart
+            initialHeldOrders={initialHeldOrders}
+            storeSettings={storeSettings}
+            initialActiveShift={initialActiveShift}
+          />
         </div>
       </div>
     </PosProvider>
   );
 }
+
+

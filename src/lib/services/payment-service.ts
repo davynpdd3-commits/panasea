@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { ValidationError, ConflictError, NotFoundError } from "@/lib/errors";
 import { deductInventoryForOrderInTx } from "@/lib/services/inventory-service";
+import { addCustomerPointsInTx } from "@/lib/services/customer-service";
 
 // ─── Types ──────────────────────────────────────
 
@@ -62,8 +63,11 @@ async function getPayableOrder(orderId: string) {
   return order;
 }
 
-/** Recalculate order total from DB items to never trust frontend values. */
+/** Recalculate order total from DB items and existing discount/tax to never trust frontend values. */
 function recalculateOrderTotal(order: {
+  discount?: number | null;
+  tax?: number | null;
+  serviceCharge?: number | null;
   items: { unitPrice: number; quantity: number; addons: { price: number }[] }[];
 }) {
   let subtotal = 0;
@@ -71,7 +75,12 @@ function recalculateOrderTotal(order: {
     const addonsTotal = item.addons.reduce((sum, a) => sum + a.price, 0);
     subtotal += (item.unitPrice + addonsTotal) * item.quantity;
   }
-  return subtotal;
+  const discount = Math.min(subtotal, Math.max(0, order.discount || 0));
+  const tax = Math.max(0, order.tax || 0);
+  const serviceCharge = Math.max(0, order.serviceCharge || 0);
+  const grandTotal = Math.max(0, subtotal - discount + tax + serviceCharge);
+
+  return { subtotal, discount, grandTotal, tax, serviceCharge };
 }
 
 // ─── Cash Payment (atomic) ──────────────────────
@@ -80,19 +89,19 @@ export async function processCashPayment(input: CashPaymentInput) {
   const order = await getPayableOrder(input.orderId);
 
   // Recalculate total server-side
-  const serverTotal = recalculateOrderTotal(order);
+  const { subtotal, discount, grandTotal, tax, serviceCharge } = recalculateOrderTotal(order);
 
   // Validate cash amount
-  if (input.amountTendered < serverTotal) {
+  if (input.amountTendered < grandTotal) {
     throw new ValidationError(
-      `Jumlah uang tidak mencukupi. Total: Rp ${serverTotal.toLocaleString("id-ID")}, diterima: Rp ${input.amountTendered.toLocaleString("id-ID")}.`
+      `Jumlah uang tidak mencukupi. Total yang harus dibayar: Rp ${grandTotal.toLocaleString("id-ID")}, diterima: Rp ${input.amountTendered.toLocaleString("id-ID")}.`
     );
   }
 
-  const changeAmount = input.amountTendered - serverTotal;
+  const changeAmount = input.amountTendered - grandTotal;
   const now = new Date();
 
-  // Atomic: create payment + complete order
+  // Atomic: deduct inventory + create payment + complete order
   const result = await db.$transaction(async (tx) => {
     // Cancel any existing PENDING payment (e.g. abandoned QRIS)
     if (order.payment && order.payment.status === "PENDING") {
@@ -102,12 +111,33 @@ export async function processCashPayment(input: CashPaymentInput) {
       });
     }
 
+    // Deduct inventory based on order items using recipe system FIRST inside transaction
+    await deductInventoryForOrderInTx(tx, order.id, order.items.map(item => ({
+      productId: item.productId,
+      variantId: item.variantId ?? null,
+      quantity: item.quantity,
+    })), input.cashierId);
+
+    // Award loyalty points if order is linked to a customer (1 point per Rp 10.000)
+    if (order.customerId && grandTotal > 0) {
+      const earnedPoints = Math.floor(grandTotal / 10000);
+      if (earnedPoints > 0) {
+        await addCustomerPointsInTx(
+          tx,
+          order.customerId,
+          earnedPoints,
+          order.id,
+          `Poin dari transaksi ${order.orderNumber}`
+        );
+      }
+    }
+
     const payment = await tx.payment.create({
       data: {
         orderId: order.id,
         paymentMethod: "CASH",
         status: "PAID",
-        amount: serverTotal,
+        amount: grandTotal,
         amountTendered: input.amountTendered,
         changeAmount,
         paidAt: now,
@@ -120,11 +150,15 @@ export async function processCashPayment(input: CashPaymentInput) {
       where: { id: order.id },
       data: {
         status: "COMPLETED",
-        subtotal: serverTotal,
-        grandTotal: serverTotal,
+        subtotal,
+        discount,
+        tax,
+        serviceCharge,
+        grandTotal,
       },
       include: {
         payment: true,
+        customer: true,
         items: {
           include: {
             product: true,
@@ -136,13 +170,6 @@ export async function processCashPayment(input: CashPaymentInput) {
       },
     });
 
-    // Deduct inventory based on order items using recipe system
-    await deductInventoryForOrderInTx(tx, order.id, order.items.map(item => ({
-      productId: item.productId,
-      variantId: item.variantId ?? null,
-      quantity: item.quantity,
-    })), input.cashierId);
-
     return { payment, order: updatedOrder };
   });
 
@@ -153,7 +180,7 @@ export async function processCashPayment(input: CashPaymentInput) {
 
 export async function initiateQrisPayment(input: QrisPaymentInput) {
   const order = await getPayableOrder(input.orderId);
-  const serverTotal = recalculateOrderTotal(order);
+  const { subtotal, discount, grandTotal, tax, serviceCharge } = recalculateOrderTotal(order);
 
   // Cancel any existing PENDING payment
   if (order.payment && order.payment.status === "PENDING") {
@@ -173,7 +200,7 @@ export async function initiateQrisPayment(input: QrisPaymentInput) {
       orderId: order.id,
       paymentMethod: "QRIS",
       status: "PENDING",
-      amount: serverTotal,
+      amount: grandTotal,
       createdById: input.cashierId,
     },
   });
@@ -181,10 +208,17 @@ export async function initiateQrisPayment(input: QrisPaymentInput) {
   // Move order to OPEN so it's clear a payment is in progress
   await db.order.update({
     where: { id: order.id },
-    data: { status: "OPEN", subtotal: serverTotal, grandTotal: serverTotal },
+    data: {
+      status: "OPEN",
+      subtotal,
+      discount,
+      tax,
+      serviceCharge,
+      grandTotal,
+    },
   });
 
-  return { payment, order: { ...order, status: "OPEN", grandTotal: serverTotal } };
+  return { payment, order: { ...order, status: "OPEN", grandTotal, subtotal, discount } };
 }
 
 // ─── QRIS Confirm (atomic) ──────────────────────
@@ -236,6 +270,7 @@ export async function confirmQrisPayment(input: ConfirmQrisInput) {
       data: { status: "COMPLETED" },
       include: {
         payment: true,
+        customer: true,
         items: {
           include: {
             product: true,
@@ -253,6 +288,20 @@ export async function confirmQrisPayment(input: ConfirmQrisInput) {
       variantId: item.variantId ?? null,
       quantity: item.quantity,
     })), input.confirmedById);
+
+    // Award loyalty points if order is linked to a customer
+    if (payment.order.customerId && payment.order.grandTotal > 0) {
+      const earnedPoints = Math.floor(payment.order.grandTotal / 10000);
+      if (earnedPoints > 0) {
+        await addCustomerPointsInTx(
+          tx,
+          payment.order.customerId,
+          earnedPoints,
+          payment.order.id,
+          `Poin dari transaksi ${payment.order.orderNumber}`
+        );
+      }
+    }
 
     return { payment: updatedPayment, order: updatedOrder };
   });
@@ -289,6 +338,31 @@ export async function cancelQrisPayment(paymentId: string) {
   });
 
   return result;
+}
+
+// ─── Get payment by ID ──────────────────────────
+
+export async function getPaymentById(paymentId: string) {
+  return db.payment.findUnique({
+    where: { id: paymentId },
+    include: {
+      createdBy: { select: { id: true, name: true } },
+      confirmedBy: { select: { id: true, name: true } },
+      order: {
+        include: {
+          items: {
+            include: {
+              product: true,
+              variant: true,
+              addons: { include: { addon: true } },
+            },
+          },
+          payment: true,
+          cashier: { select: { id: true, name: true } },
+        },
+      },
+    },
+  });
 }
 
 // ─── Get payment by order ID ────────────────────

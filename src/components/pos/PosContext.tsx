@@ -17,6 +17,12 @@ export interface CartItem {
   addons: string[];
 }
 
+export interface DiscountState {
+  type: "PERCENT" | "FIXED";
+  value: number;
+  reason?: string;
+}
+
 interface PosContextType {
   categories: Category[];
   products: ProductWithRelations[];
@@ -32,13 +38,25 @@ interface PosContextType {
   setActiveCategory: (id: string | null) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
+
+  selectedCustomer: any | null;
+  setSelectedCustomer: (customer: any | null) => void;
   
-  cartTotal: number;
   cartSubtotal: number;
+  discount: DiscountState | null;
+  discountAmount: number;
+  cartTotal: number;
+  setDiscount: (discount: DiscountState | null) => void;
+  clearDiscount: () => void;
   
   getProduct: (id: string) => ProductWithRelations | undefined;
   getVariant: (productId: string, variantId: string) => ProductVariant | undefined;
   getAddon: (id: string) => Addon | undefined;
+  getItemPrice: (item: { productId: string; variantId?: string; addons: string[] }) => {
+    unitPrice: number;
+    addonsPrice: number;
+    linePrice: number;
+  };
   
   heldOrderId: string | null;
   setHeldOrderId: (id: string | null) => void;
@@ -61,6 +79,8 @@ export function PosProvider({
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [heldOrderId, setHeldOrderId] = useState<string | null>(null);
+  const [discount, setDiscountState] = useState<DiscountState | null>(null);
+  const [selectedCustomer, setSelectedCustomer] = useState<any | null>(null);
 
   const getProduct = (id: string) => products.find((p) => p.id === id);
   const getVariant = (productId: string, variantId: string) => {
@@ -68,23 +88,45 @@ export function PosProvider({
   };
   const getAddon = (id: string) => addons.find((a) => a.id === id);
 
+  const getItemPrice = (item: { productId: string; variantId?: string; addons: string[] }) => {
+    const product = getProduct(item.productId);
+    let unitPrice = product?.price || 0;
+    if (item.variantId) {
+      const variant = getVariant(item.productId, item.variantId);
+      if (variant) unitPrice = variant.price;
+    }
+    const addonsPrice = item.addons.reduce((sum, addonId) => {
+      const addon = getAddon(addonId);
+      return sum + (addon?.price || 0);
+    }, 0);
+    return {
+      unitPrice,
+      addonsPrice,
+      linePrice: unitPrice + addonsPrice,
+    };
+  };
+
   const addToCart = (item: Omit<CartItem, "id">) => {
     setCart((prev) => {
       // Check if identical item exists (same product, variant, addons, notes)
       const existingIndex = prev.findIndex((i) => 
         i.productId === item.productId &&
         i.variantId === item.variantId &&
-        i.notes === item.notes &&
+        (i.notes || "") === (item.notes || "") &&
         JSON.stringify([...i.addons].sort()) === JSON.stringify([...item.addons].sort())
       );
 
       if (existingIndex >= 0) {
         const newCart = [...prev];
-        newCart[existingIndex]!.quantity += item.quantity;
+        const current = newCart[existingIndex]!;
+        newCart[existingIndex] = {
+          ...current,
+          quantity: current.quantity + item.quantity,
+        };
         return newCart;
       }
 
-      return [...prev, { ...item, id: Math.random().toString(36).substr(2, 9) }];
+      return [...prev, { ...item, id: Math.random().toString(36).substring(2, 11) }];
     });
   };
 
@@ -96,34 +138,47 @@ export function PosProvider({
     setCart((prev) => prev.filter((item) => item.id !== id));
   };
 
+  const clearDiscount = () => {
+    setDiscountState(null);
+  };
+
+  const setDiscount = (newDiscount: DiscountState | null) => {
+    setDiscountState(newDiscount);
+  };
+
   const clearCart = () => {
     setCart([]);
     setHeldOrderId(null);
+    setDiscountState(null);
+    setSelectedCustomer(null);
   };
 
-  const { cartSubtotal, cartTotal } = useMemo(() => {
+  const { cartSubtotal, discountAmount, cartTotal } = useMemo(() => {
     let subtotal = 0;
     for (const item of cart) {
-      const product = getProduct(item.productId);
-      if (!product) continue;
-      
-      let unitPrice = product.price;
-      if (item.variantId) {
-        const variant = getVariant(item.productId, item.variantId);
-        if (variant) unitPrice = variant.price;
-      }
-      
-      let addonsPrice = 0;
-      for (const addonId of item.addons) {
-        const addon = getAddon(addonId);
-        if (addon) addonsPrice += addon.price;
-      }
-      
-      subtotal += (unitPrice + addonsPrice) * item.quantity;
+      const { linePrice } = getItemPrice(item);
+      subtotal += linePrice * item.quantity;
     }
-    return { cartSubtotal: subtotal, cartTotal: subtotal };
+
+    let calculatedDiscount = 0;
+    if (discount) {
+      if (discount.type === "PERCENT") {
+        const pct = Math.min(100, Math.max(0, discount.value));
+        calculatedDiscount = Math.min(subtotal, Math.round((subtotal * pct) / 100));
+      } else if (discount.type === "FIXED") {
+        calculatedDiscount = Math.min(subtotal, Math.max(0, discount.value));
+      }
+    }
+
+    const total = Math.max(0, subtotal - calculatedDiscount);
+
+    return {
+      cartSubtotal: subtotal,
+      discountAmount: calculatedDiscount,
+      cartTotal: total,
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cart, products, addons]);
+  }, [cart, products, addons, discount]);
 
   return (
     <PosContext.Provider
@@ -140,11 +195,18 @@ export function PosProvider({
         setActiveCategory,
         searchQuery,
         setSearchQuery,
-        cartTotal,
+        selectedCustomer,
+        setSelectedCustomer,
         cartSubtotal,
+        discount,
+        discountAmount,
+        cartTotal,
+        setDiscount,
+        clearDiscount,
         getProduct,
         getVariant,
         getAddon,
+        getItemPrice,
         heldOrderId,
         setHeldOrderId,
       }}
@@ -161,3 +223,4 @@ export function usePos() {
   }
   return context;
 }
+

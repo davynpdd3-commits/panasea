@@ -1,27 +1,82 @@
 "use client";
-import { useEffect, useState } from 'react';
-import { useToast } from '@/components/ui/toast';
-import { settingsSchema, SettingsInput } from '@/lib/validation/settings';
-import { z } from 'zod';
 
-interface FormState extends SettingsInput {}
+import { useEffect, useState } from "react";
+import { useToast } from "@/components/ui/toast";
+import { settingsSchema } from "@/lib/validation/settings";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui/button";
+import { Store, Receipt, Sliders, Save, Loader2, AlertCircle } from "lucide-react";
+
+// Internal form state — all string for controlled inputs
+interface FormState {
+  name: string;
+  address: string;
+  phone: string;
+  email: string;
+  logoUrl: string;
+  currency: string;
+  taxRate: string;
+  serviceCharge: string;
+  receiptHeader: string;
+  receiptFooter: string;
+  printerName: string;
+  timezone: string;
+}
+
+const defaultForm: FormState = {
+  name: "",
+  address: "",
+  phone: "",
+  email: "",
+  logoUrl: "",
+  currency: "IDR",
+  taxRate: "0",
+  serviceCharge: "0",
+  receiptHeader: "",
+  receiptFooter: "",
+  printerName: "",
+  timezone: "Asia/Jakarta",
+};
+
+/**
+ * Normalize raw API response (StoreSetting from Prisma) to FormState.
+ * Strips internal fields (id, createdAt, updatedAt) and converts Decimal to string.
+ */
+function normalizeApiToForm(data: Record<string, any>): FormState {
+  return {
+    name: data.name ?? "",
+    address: data.address ?? "",
+    phone: data.phone ?? "",
+    email: data.email ?? "",
+    logoUrl: data.logoUrl ?? "",
+    currency: data.currency ?? "IDR",
+    taxRate: data.taxRate != null ? String(Number(data.taxRate)) : "0",
+    serviceCharge: data.serviceCharge != null ? String(Number(data.serviceCharge)) : "0",
+    receiptHeader: data.receiptHeader ?? "",
+    receiptFooter: data.receiptFooter ?? "",
+    printerName: data.printerName ?? "",
+    timezone: data.timezone ?? "Asia/Jakarta",
+  };
+}
 
 export default function SettingsForm() {
   const { showToast } = useToast();
-  const [form, setForm] = useState<FormState>(settingsSchema.parse({}));
+  const [form, setForm] = useState<FormState>(defaultForm);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   // Load current settings on mount
   useEffect(() => {
     async function fetchSettings() {
       try {
-        const res = await fetch('/api/settings');
-        if (!res.ok) throw new Error('Failed to load settings');
+        const res = await fetch("/api/settings");
+        if (!res.ok) throw new Error("Gagal memuat pengaturan toko");
         const data = await res.json();
-        setForm(data);
+        setForm(normalizeApiToForm(data));
       } catch (err) {
-        showToast((err as Error).message, 'error');
+        showToast((err as Error).message, "error");
       } finally {
         setLoading(false);
       }
@@ -32,191 +87,271 @@ export default function SettingsForm() {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
     setForm((prev) => ({ ...prev, [name]: value }));
+    // Clear per-field error on change
+    if (fieldErrors[name]) {
+      setFieldErrors((prev) => { const n = { ...prev }; delete n[name]; return n; });
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    const parseResult = settingsSchema.safeParse(form);
+    setFieldErrors({});
+
+    // Build payload: numeric fields coerced by schema, empty strings handled via transforms
+    const payload = {
+      name: form.name,
+      address: form.address,
+      phone: form.phone,
+      email: form.email,           // empty → undefined via schema transform
+      logoUrl: form.logoUrl,       // empty → undefined via schema transform
+      currency: form.currency || "IDR",
+      taxRate: form.taxRate === "" ? 0 : Number(form.taxRate),
+      serviceCharge: form.serviceCharge === "" ? 0 : Number(form.serviceCharge),
+      receiptHeader: form.receiptHeader,
+      receiptFooter: form.receiptFooter,
+      printerName: form.printerName,
+      timezone: form.timezone,
+    };
+
+    const parseResult = settingsSchema.safeParse(payload);
     if (!parseResult.success) {
-      const errors = parseResult.error.format();
-      showToast('Validasi gagal. Periksa input.', 'error');
+      const errors: Record<string, string> = {};
+      for (const issue of parseResult.error.issues) {
+        const field = issue.path[0] as string;
+        if (field && !errors[field]) errors[field] = issue.message;
+      }
+      setFieldErrors(errors);
+      showToast("Validasi gagal. Periksa kembali isian form.", "error");
       setSaving(false);
       return;
     }
+
     try {
-      const res = await fetch('/api/settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parseResult.data),
       });
       if (!res.ok) {
-        const errData = await res.json();
-        showToast(errData?.errors?._ ?? 'Gagal menyimpan.', 'error');
+        const errData = await res.json().catch(() => ({}));
+        showToast(errData?.message ?? "Gagal menyimpan pengaturan.", "error");
         setSaving(false);
         return;
       }
       const updated = await res.json();
-      setForm(updated);
-      showToast('Pengaturan berhasil disimpan.', 'success');
+      setForm(normalizeApiToForm(updated));
+      showToast("Pengaturan toko berhasil disimpan!", "success");
     } catch (err) {
-      showToast((err as Error).message, 'error');
+      showToast((err as Error).message, "error");
     } finally {
       setSaving(false);
     }
   };
 
   if (loading) {
-    return <div className="text-center py-8">Memuat...</div>;
+    return (
+      <div className="flex items-center justify-center py-16 text-ink-muted">
+        <Loader2 className="w-6 h-6 animate-spin mr-2 text-coffee-600" />
+        <span>Memuat pengaturan toko...</span>
+      </div>
+    );
   }
 
   return (
-    <form className="grid gap-4" onSubmit={handleSubmit}>
-      {/* Store Info */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div>
-          <label className="block text-sm font-medium mb-1" htmlFor="name">Nama toko</label>
-          <input
+    <form className="max-w-4xl space-y-8" onSubmit={handleSubmit}>
+      {/* 1. Profil & Kontak Toko */}
+      <div className="bg-surface rounded-xl border border-border p-6 shadow-sm space-y-5">
+        <div className="flex items-center gap-2.5 pb-3 border-b border-border text-ink">
+          <Store className="w-5 h-5 text-coffee-700" />
+          <h2 className="font-display font-bold text-base">Profil &amp; Informasi Toko</h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Input
+            label="Nama Toko / Outlet"
             id="name"
             name="name"
             type="text"
-            className="input"
-            value={form.name ?? ''}
+            placeholder="Contoh: PANASEA Coffee & Eatery"
+            value={form.name}
             onChange={handleChange}
+            error={fieldErrors.name}
           />
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1" htmlFor="address">Alamat</label>
-          <input
-            id="address"
-            name="address"
-            type="text"
-            className="input"
-            value={form.address ?? ''}
-            onChange={handleChange}
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1" htmlFor="phone">Telepon</label>
-          <input
+          <Input
+            label="Nomor Telepon"
             id="phone"
             name="phone"
             type="text"
-            className="input"
-            value={form.phone ?? ''}
+            placeholder="Contoh: 0812-3456-7890"
+            value={form.phone}
             onChange={handleChange}
+            error={fieldErrors.phone}
           />
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1" htmlFor="email">Email</label>
-          <input
+          <Input
+            label="Alamat Email (opsional)"
             id="email"
             name="email"
-            type="email"
-            className="input"
-            value={form.email ?? ''}
+            type="text"
+            placeholder="Contoh: contact@panasea.id"
+            value={form.email}
             onChange={handleChange}
+            error={fieldErrors.email}
           />
-        </div>
-        <div className="col-span-full">
-          <label className="block text-sm font-medium mb-1" htmlFor="logoUrl">Logo URL</label>
-          <input
+          <Input
+            label="Logo Toko — URL (opsional)"
             id="logoUrl"
             name="logoUrl"
-            type="url"
-            className="input"
-            value={form.logoUrl ?? ''}
+            type="text"
+            placeholder="https://..."
+            value={form.logoUrl}
             onChange={handleChange}
+            error={fieldErrors.logoUrl}
           />
+          <div className="md:col-span-2">
+            <Textarea
+              label="Alamat Lengkap Toko"
+              id="address"
+              name="address"
+              rows={2}
+              placeholder="Jl. Kopi Segar No. 8, Indonesia"
+              value={form.address}
+              onChange={handleChange}
+              error={fieldErrors.address}
+            />
+          </div>
         </div>
       </div>
 
-      {/* Transaction */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div>
-          <label className="block text-sm font-medium mb-1" htmlFor="currency">Currency</label>
-          <input
+      {/* 2. Parameter Keuangan & Transaksi */}
+      <div className="bg-surface rounded-xl border border-border p-6 shadow-sm space-y-5">
+        <div className="flex items-center gap-2.5 pb-3 border-b border-border text-ink">
+          <Sliders className="w-5 h-5 text-coffee-700" />
+          <h2 className="font-display font-bold text-base">Pengaturan Pajak &amp; Operasional</h2>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+          <Input
+            label="Mata Uang"
             id="currency"
             name="currency"
             type="text"
-            className="input"
-            value={form.currency ?? ''}
+            value={form.currency}
             onChange={handleChange}
+            error={fieldErrors.currency}
           />
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1" htmlFor="taxRate">Pajak (%)</label>
-          <input
+          <Input
+            label="Pajak PB1 / PPN (%)"
             id="taxRate"
             name="taxRate"
             type="number"
-            step="0.01"
-            className="input"
-            value={form.taxRate ?? ''}
+            step="0.1"
+            min="0"
+            max="100"
+            value={form.taxRate}
             onChange={handleChange}
+            error={fieldErrors.taxRate}
           />
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1" htmlFor="serviceCharge">Service charge (%)</label>
-          <input
+          <Input
+            label="Service Charge (%)"
             id="serviceCharge"
             name="serviceCharge"
             type="number"
-            step="0.01"
-            className="input"
-            value={form.serviceCharge ?? ''}
+            step="0.1"
+            min="0"
+            max="100"
+            value={form.serviceCharge}
             onChange={handleChange}
+            error={fieldErrors.serviceCharge}
           />
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1" htmlFor="timezone">Timezone</label>
-          <input
+          <Input
+            label="Zona Waktu"
             id="timezone"
             name="timezone"
             type="text"
-            className="input"
-            value={form.timezone ?? ''}
+            value={form.timezone}
             onChange={handleChange}
+            error={fieldErrors.timezone}
           />
         </div>
       </div>
 
-      {/* Receipt */}
-      <div className="grid gap-2">
-        <label className="block text-sm font-medium" htmlFor="receiptHeader">Receipt header</label>
-        <textarea
-          id="receiptHeader"
-          name="receiptHeader"
-          className="textarea"
-          value={form.receiptHeader ?? ''}
-          onChange={handleChange}
-        />
-        <label className="block text-sm font-medium" htmlFor="receiptFooter">Receipt footer</label>
-        <textarea
-          id="receiptFooter"
-          name="receiptFooter"
-          className="textarea"
-          value={form.receiptFooter ?? ''}
-          onChange={handleChange}
-        />
-        <label className="block text-sm font-medium" htmlFor="printerName">Printer name</label>
-        <input
-          id="printerName"
-          name="printerName"
-          type="text"
-          className="input"
-          value={form.printerName ?? ''}
-          onChange={handleChange}
-        />
+      {/* 3. Pengaturan Struk Thermal */}
+      <div className="bg-surface rounded-xl border border-border p-6 shadow-sm space-y-5">
+        <div className="flex items-center gap-2.5 pb-3 border-b border-border text-ink">
+          <Receipt className="w-5 h-5 text-coffee-700" />
+          <h2 className="font-display font-bold text-base">Format Struk Kasir &amp; Printer</h2>
+        </div>
+
+        <div className="space-y-4">
+          <Input
+            label="Nama / Model Printer Thermal (opsional)"
+            id="printerName"
+            name="printerName"
+            type="text"
+            placeholder="Contoh: Thermal 80mm ESC/POS"
+            value={form.printerName}
+            onChange={handleChange}
+            error={fieldErrors.printerName}
+          />
+          <Textarea
+            label="Header Tambahan Struk (opsional)"
+            id="receiptHeader"
+            name="receiptHeader"
+            rows={2}
+            placeholder="Pesan salam pembuka di struk (opsional)"
+            value={form.receiptHeader}
+            onChange={handleChange}
+            error={fieldErrors.receiptHeader}
+          />
+          <Textarea
+            label="Footer / Pesan Penutup Struk (opsional)"
+            id="receiptFooter"
+            name="receiptFooter"
+            rows={2}
+            placeholder="Terima Kasih Atas Kunjungan Anda! Silakan Datang Kembali"
+            value={form.receiptFooter}
+            onChange={handleChange}
+            error={fieldErrors.receiptFooter}
+          />
+        </div>
       </div>
 
-      <button
-        type="submit"
-        disabled={saving}
-        className="btn btn-primary mt-4"
-      >
-        {saving ? 'Menyimpan...' : 'Simpan'}
-      </button>
+      {/* Validation errors summary */}
+      {Object.keys(fieldErrors).length > 0 && (
+        <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+          <div>
+            <p className="font-semibold mb-1">Terdapat kesalahan pada form:</p>
+            <ul className="list-disc list-inside space-y-0.5">
+              {Object.entries(fieldErrors).map(([field, msg]) => (
+                <li key={field}>{msg}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {/* Action Button */}
+      <div className="flex justify-end pt-2">
+        <Button
+          type="submit"
+          disabled={saving}
+          className="min-w-[160px] bg-coffee-600 hover:bg-coffee-700 text-surface shadow-sm"
+        >
+          {saving ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin mr-2" />
+              Menyimpan...
+            </>
+          ) : (
+            <>
+              <Save className="w-4 h-4 mr-2" />
+              Simpan Pengaturan
+            </>
+          )}
+        </Button>
+      </div>
     </form>
   );
 }

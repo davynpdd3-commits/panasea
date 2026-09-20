@@ -1,12 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import AddStockModal from "@/components/inventory/AddStockModal";
+
+import { InventorySummaryCards } from "@/components/inventory/InventorySummaryCards";
+
+
+
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Modal } from "@/components/ui/modal";
+import { Button } from "@/components/ui/button";
+import { Plus } from "lucide-react";
 import { LowStockBadge, StatusBadge } from "@/components/ui/status-badge";
 import { LoadingState } from "@/components/states/LoadingState";
 import { ErrorState } from "@/components/states/ErrorState";
@@ -67,6 +73,13 @@ export function InventoryManager({ canManage }: { canManage: boolean }) {
   >({ status: "loading" });
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [addStockModalOpen, setAddStockModalOpen] = useState(false);
+  const [selectedIngredient, setSelectedIngredient] = useState<Ingredient | null>(null);
+
+  function openAddStock(ingredient: Ingredient) {
+    setSelectedIngredient(ingredient);
+    setAddStockModalOpen(true);
+  }
   const [form, setForm] = useState<FormState>(emptyForm(""));
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -141,6 +154,7 @@ export function InventoryManager({ canManage }: { canManage: boolean }) {
 
   return (
     <div>
+      <InventorySummaryCards items={state.status === "success" ? state.items : []} />
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap gap-3">
           <Input placeholder="Cari bahan baku..." value={search} onChange={(e) => setSearch(e.target.value)} className="w-56" />
@@ -150,6 +164,7 @@ export function InventoryManager({ canManage }: { canManage: boolean }) {
             <option value="inactive">Nonaktif</option>
             <option value="low">Stok Menipis</option>
           </Select>
+          <Button variant="secondary" size="sm" onClick={() => { setSearch(""); setStatus("all"); setPage(1); }} disabled={search==="" && status==="all"}>Reset</Button>
         </div>
         {canManage && (
           <Button onClick={openCreate} disabled={units.length === 0}>
@@ -176,6 +191,8 @@ export function InventoryManager({ canManage }: { canManage: boolean }) {
                 <th className="py-2 font-medium">Stok Saat Ini</th>
                 <th className="py-2 font-medium">Stok Minimum</th>
                 <th className="py-2 font-medium">Biaya / Satuan</th>
+                <th className="py-2 font-medium">Satuan</th>
+                <th className="py-2 font-medium">Nilai Stok</th>
                 <th className="py-2 font-medium">Kondisi</th>
                 <th className="py-2 font-medium">Status</th>
                 <th className="py-2 font-medium">Aksi</th>
@@ -192,10 +209,23 @@ export function InventoryManager({ canManage }: { canManage: boolean }) {
                       ? `Rp ${ingredient.cost.toLocaleString("id-ID")} / ${ingredient.unit.symbol}`
                       : "—"}
                   </td>
+                  <td className="py-2.5 text-ink-muted">{ingredient.unit.symbol}</td>
+                  <td className="py-2.5 text-ink-muted">
+                    {ingredient.cost != null && ingredient.currentStock != null
+                      ? `Rp ${(ingredient.cost * ingredient.currentStock).toLocaleString("id-ID")}`
+                      : "—"}
+                  </td>
                   <td className="py-2.5"><LowStockBadge isLow={ingredient.isLow} /></td>
                   <td className="py-2.5"><StatusBadge active={ingredient.isActive} /></td>
                   <td className="py-2.5">
-                    <Link href={`/inventory/${ingredient.id}`} className="text-sm text-coffee-600 hover:underline">Detail</Link>
+                    <div className="flex items-center gap-2">
+                      {canManage && (
+                        <Button variant="secondary" size="sm" onClick={() => openAddStock(ingredient)}>
+                          <Plus className="h-4 w-4 mr-1" strokeWidth={2} />Tambah Stok
+                        </Button>
+                      )}
+                      <Link href={`/inventory/${ingredient.id}`} className="text-sm text-coffee-600 hover:underline">Detail</Link>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -204,6 +234,14 @@ export function InventoryManager({ canManage }: { canManage: boolean }) {
           <div className="mt-3">
             <Pagination page={page} pageSize={pageSize} total={state.total} onPageChange={setPage} />
           </div>
+          <AddStockModal
+            open={addStockModalOpen}
+            onClose={() => setAddStockModalOpen(false)}
+            ingredientId={selectedIngredient?.id ?? ""}
+            ingredientName={selectedIngredient?.name ?? ""}
+            unitSymbol={selectedIngredient?.unit.symbol ?? ""}
+            onSuccess={() => { load(); }}
+          />
         </>
       )}
 

@@ -5,10 +5,10 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
   ShoppingCart,
+  Receipt,
   Coffee,
   Boxes,
   ChefHat,
-  Truck,
   Users,
   BarChart3,
   UserCog,
@@ -28,10 +28,10 @@ interface NavItem {
 const navItems: NavItem[] = [
   { label: "Dashboard", href: "/", icon: LayoutDashboard, implemented: true },
   { label: "Kasir (POS)", href: "/pos", icon: ShoppingCart, implemented: true, permission: "pos.access" },
+  { label: "Transaksi", href: "/transactions", icon: Receipt, implemented: true, permission: "transactions.view" },
   { label: "Produk", href: "/products", icon: Coffee, implemented: true, permission: "products.view" },
   { label: "Inventori", href: "/inventory", icon: Boxes, implemented: true, permission: "inventory.view" },
   { label: "Resep & HPP", href: "/recipes", icon: ChefHat, implemented: true, permission: "recipes.view" },
-  { label: "Pemasok", href: "/suppliers", icon: Truck, implemented: true, permission: "purchasing.view" },
   { label: "Pelanggan", href: "/customers", icon: Users, implemented: true, permission: "customers.view" },
   { label: "Laporan", href: "/reports", icon: BarChart3, implemented: true, permission: "reports.view" },
   { label: "Karyawan", href: "/employees", icon: UserCog, implemented: true, permission: "employees.view" },

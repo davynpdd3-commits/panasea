@@ -1,21 +1,31 @@
 import { db } from '@/lib/db';
-// Date helpers use native JavaScript
+
+/**
+ * Parse a YYYY-MM-DD string as LOCAL time (not UTC) to avoid Asia/Jakarta off-by-one.
+ * new Date("2024-01-01") parses as UTC midnight → Dec 31 17:00 WIB.
+ * This version constructs the date in local time.
+ */
+function parseLocalDate(iso: string): Date {
+  const [y = 2026, m = 1, d = 1] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
 
 /**
  * Helper to parse optional ISO date strings and default to a range.
- * Returns start and end Date objects inclusive.
+ * Returns start and end Date objects inclusive (local time).
  */
 function parseDateRange(from?: string, to?: string) {
   const now = new Date();
-  // Default to last 30 days
   const defaultFrom = new Date(now);
   defaultFrom.setDate(now.getDate() - 30);
-  const start = from ? new Date(from) : defaultFrom;
-  // Ensure start is at beginning of day (0:00:00)
+  defaultFrom.setHours(0, 0, 0, 0);
+
+  const start = from ? parseLocalDate(from) : defaultFrom;
   start.setHours(0, 0, 0, 0);
-  const end = to ? new Date(to) : now;
-  // End at end of day (23:59:59.999)
+
+  const end = to ? parseLocalDate(to) : new Date(now);
   end.setHours(23, 59, 59, 999);
+
   return { start, end };
 }
 

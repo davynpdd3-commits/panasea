@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { PosLayout } from "@/components/pos/PosLayout";
 import { requireSession } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/auth/permissions";
+import { getActiveShiftSummary } from "@/lib/services/shift-service";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ export default async function PosPage() {
     redirect("/");
   }
 
-  const [categories, products, addons, heldOrders] = await Promise.all([
+  const [categories, products, addons, heldOrders, storeSettings, activeShift] = await Promise.all([
     db.category.findMany({
       where: { isActive: true },
       orderBy: { name: "asc" },
@@ -39,6 +40,7 @@ export default async function PosPage() {
       where: { status: "HELD" },
       orderBy: { updatedAt: "desc" },
       include: {
+        customer: true,
         items: {
           include: {
             product: true,
@@ -48,6 +50,8 @@ export default async function PosPage() {
         },
       },
     }),
+    db.storeSetting.findFirst(),
+    getActiveShiftSummary(session.user.id),
   ]);
 
   return (
@@ -57,7 +61,10 @@ export default async function PosPage() {
         products={products}
         addons={addons}
         initialHeldOrders={heldOrders}
+        storeSettings={storeSettings}
+        initialActiveShift={activeShift}
       />
     </div>
   );
 }
+

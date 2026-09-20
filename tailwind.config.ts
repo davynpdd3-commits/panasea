@@ -11,19 +11,20 @@ const config: Config = {
         surface: "#FFFCF6",
         "surface-sunken": "#EDE5D4",
 
-        // Coffee brown scale (brand / primary)
+        // Terracotta color palette (replaces coffee)
         coffee: {
-          50: "#F6EFE6",
-          100: "#E9DAC4",
-          200: "#D3B896",
-          300: "#B3946E",
-          400: "#8C6B4C",
-          500: "#5E4130",
-          600: "#4A3222",
-          700: "#3A2718",
-          800: "#2C1D12",
-          900: "#20140C",
+          50: "#F5E8E2",
+          100: "#E8B8A8",
+          200: "#B65F4A",
+          300: "#7A3F32",
+          400: "#593027",
+          500: "#B65F4A",
+          600: "#B65F4A",
+          700: "#7A3F32",
+          800: "#593027",
+          900: "#593027",
         },
+        
 
         // Text
         ink: "#2C1D12",

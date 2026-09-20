@@ -16,10 +16,7 @@ generator client {
 }
 
 datasource db {
-  // SQLite for BATCH 1 so the project runs with zero external services.
-  // Swap to "postgresql" here (and update DATABASE_URL) when a real
-  // Postgres instance is available — the rest of the app only ever
-  // talks to Prisma Client, so no application code needs to change.
+  // SQLite for local dev/testing so the project runs with zero external services.
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
@@ -313,6 +310,9 @@ model Order {
   
   cashierId     String
   cashier       User     @relation(fields: [cashierId], references: [id])
+
+  customerId    String?
+  customer      Customer? @relation(fields: [customerId], references: [id])
   
   /// All these are stored as snapshots so historical orders don't break
   /// if product prices change later.
@@ -331,6 +331,7 @@ model Order {
   payment       Payment?
 
   @@index([cashierId])
+  @@index([customerId])
   @@index([status])
   @@index([createdAt])
 }
@@ -460,3 +461,38 @@ model StoreSetting {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 }
+
+// ==================================================
+// BATCH 8 — Customers & Loyalty Program
+// ==================================================
+
+model Customer {
+  id        String          @id @default(cuid())
+  name      String
+  phone     String?         @unique
+  email     String?         @unique
+  points    Int             @default(0)
+  notes     String?
+  isActive  Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  orders    Order[]
+  pointsLog CustomerPoint[]
+}
+
+model CustomerPoint {
+  id          String   @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  /// "EARN" | "REDEEM" | "ADJUSTMENT"
+  type        String
+  points      Int
+  orderId     String?
+  note        String?
+  createdAt   DateTime @default(now())
+
+  @@index([customerId])
+  @@index([orderId])
+}
+

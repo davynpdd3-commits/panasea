@@ -1,61 +1,111 @@
-"use client";
-
 import { useState } from "react";
-import { Trash2, Plus, Minus, FileText, CheckCircle2, Clock } from "lucide-react";
+import {
+  Trash2,
+  Plus,
+  Minus,
+  FileText,
+  Clock,
+  Tag,
+  CreditCard,
+  PauseCircle,
+  AlertCircle,
+  Loader2,
+  User,
+  UserCheck,
+  Award,
+  Lock,
+  Unlock,
+  Receipt as ReceiptIcon,
+} from "lucide-react";
 import { usePos } from "./PosContext";
 import { formatRupiah } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { apiRequest } from "@/lib/api-client";
 import { Modal } from "@/components/ui/modal";
-import { useEffect } from "react";
+import { DiscountModal } from "./DiscountModal";
+import { PaymentModal } from "./PaymentModal";
+import { ReceiptModal } from "./ReceiptModal";
+import { CustomerSelectModal } from "./CustomerSelectModal";
+import { OpenShiftModal, CloseShiftModal } from "./ShiftModal";
+import { ShiftHistoryModal } from "./ShiftHistoryModal";
 
 interface PosCartProps {
   initialHeldOrders: any[];
+  storeSettings?: any;
+  initialActiveShift?: any;
 }
 
-export function PosCart({ initialHeldOrders }: PosCartProps) {
-  const { 
-    cart, 
-    updateCartItem, 
-    removeCartItem, 
-    clearCart, 
-    cartSubtotal, 
+export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }: PosCartProps) {
+  const {
+    cart,
+    updateCartItem,
+    removeCartItem,
+    clearCart,
+    cartSubtotal,
+    discount,
+    discountAmount,
     cartTotal,
+    clearDiscount,
+    selectedCustomer,
+    setSelectedCustomer,
     getProduct,
     getVariant,
     getAddon,
+    getItemPrice,
     heldOrderId,
     setHeldOrderId,
-    addToCart
+    addToCart,
+    setDiscount,
   } = usePos();
-  
+
   const { showToast } = useToast();
+  const [heldOrders, setHeldOrders] = useState<any[]>(initialHeldOrders);
+  const [activeShift, setActiveShift] = useState<any | null>(initialActiveShift || null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Modals state
+  const [showDiscountModal, setShowDiscountModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "QRIS">("CASH");
-  const [cashTendered, setCashTendered] = useState(0);
-  const [qrPaymentId, setQrPaymentId] = useState<string | null>(null);
-  const [qrProcessing, setQrProcessing] = useState(false);
-  const [qrPolling, setQrPolling] = useState<NodeJS.Timeout | null>(null);
   const [showConfirmCancel, setShowConfirmCancel] = useState(false);
-  const [showHeldOrders, setShowHeldOrders] = useState(false);
+  const [showHeldOrdersModal, setShowHeldOrdersModal] = useState(false);
+  const [showCustomerModal, setShowCustomerModal] = useState(false);
+  const [showOpenShiftModal, setShowOpenShiftModal] = useState(!initialActiveShift);
+  const [showCloseShiftModal, setShowCloseShiftModal] = useState(false);
+  const [showShiftHistoryModal, setShowShiftHistoryModal] = useState(false);
+  const [currentOrderForPayment, setCurrentOrderForPayment] = useState<any | null>(null);
   const [receiptOrder, setReceiptOrder] = useState<any | null>(null);
-useEffect(() => {
-  if (heldOrderId) {
-    setShowPaymentModal(true);
-  }
-}, [heldOrderId]);
-  // Create order from cart and set heldOrderId before opening payment modal
-  const startCheckout = async () => {
-    if (cart.length === 0) {
-      showToast("Keranjang kosong, tidak ada pesanan.", "error");
+
+  // Refresh active shift
+  const refreshActiveShift = async () => {
+    try {
+      const res = await apiRequest<any>("/api/shifts");
+      setActiveShift(res.activeShift || null);
+    } catch (_) {}
+  };
+
+  // Start checkout flow: create open order on server and open payment modal
+  const handleStartCheckout = async () => {
+    if (!activeShift) {
+      showToast("Shift kasir belum dibuka. Silakan buka shift terlebih dahulu.", "error");
+      setShowOpenShiftModal(true);
       return;
     }
+
+    if (cart.length === 0) {
+      showToast("Keranjang belanja masih kosong.", "error");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const orderPayload = {
         status: "OPEN" as const,
+        customerId: selectedCustomer?.id || null,
+        discountType: discount?.type,
+        discountValue: discount?.value,
+        discountReason: discount?.reason,
+        discount: discountAmount,
         items: cart.map((item) => ({
           productId: item.productId,
           variantId: item.variantId || null,
@@ -64,267 +114,327 @@ useEffect(() => {
           addons: item.addons.map((addonId) => ({ addonId })),
         })),
       };
+
+      const createdOrder = await apiRequest<any>("/api/orders", {
+        method: "POST",
+        body: JSON.stringify(orderPayload),
+      });
+
+      setCurrentOrderForPayment(createdOrder);
+      setShowPaymentModal(true);
+    } catch (e: any) {
+      showToast(e.message || "Gagal menyiapkan transaksi pembayaran.", "error");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Hold / Pause current order to serve another customer
+  const handleHoldOrder = async () => {
+    if (cart.length === 0) return;
+
+    setIsSubmitting(true);
+    try {
+      const orderPayload = {
+        status: "HELD" as const,
+        customerId: selectedCustomer?.id || null,
+        discountType: discount?.type,
+        discountValue: discount?.value,
+        discountReason: discount?.reason,
+        discount: discountAmount,
+        items: cart.map((item) => ({
+          productId: item.productId,
+          variantId: item.variantId || null,
+          quantity: item.quantity,
+          notes: item.notes,
+          addons: item.addons.map((addonId) => ({ addonId })),
+        })),
+      };
+
       const created = await apiRequest<any>("/api/orders", {
         method: "POST",
         body: JSON.stringify(orderPayload),
       });
-      // API returns the full order object
-      setHeldOrderId(created.id);
-      // Modal will be opened via useEffect when heldOrderId changes
-    } catch (e: any) {
-      showToast(e.message || "Gagal membuat pesanan.", "error");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
-  // Open payment modal instead of direct checkout
-  // openPaymentModal is now invoked after order creation via startCheckout
-  const openPaymentModal = () => {
-    setShowPaymentModal(true);
-  };
-
-  const closePaymentModal = () => {
-    setShowPaymentModal(false);
-    setPaymentMethod("CASH");
-    setCashTendered(0);
-    setQrPaymentId(null);
-    setQrProcessing(false);
-    if (qrPolling) {
-      clearInterval(qrPolling);
-      setQrPolling(null);
-    }
-  };
-
-  const processCash = async () => {
-    if (!heldOrderId) {
-      showToast("Tidak ada order yang sedang diproses", "error");
-      return;
-    }
-    setIsSubmitting(true);
-    try {
-      const result = await apiRequest<any>("/api/payments", {
-        method: "POST",
-        body: JSON.stringify({
-          orderId: heldOrderId,
-          paymentMethod: "CASH",
-          amountTendered: cashTendered,
-        }),
-      });
-      setReceiptOrder(result.order ?? result);
-      showToast("Pembayaran tunai berhasil", "success");
+      setHeldOrders((prev) => [created, ...prev]);
       clearCart();
-      closePaymentModal();
+      showToast(`Pesanan ${created.orderNumber} berhasil disimpan ke daftar tertunda.`, "success");
     } catch (e: any) {
-      showToast(e.message || "Gagal memproses pembayaran tunai", "error");
+      showToast(e.message || "Gagal menyimpan pesanan tertunda.", "error");
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const initiateQris = async () => {
-    if (!heldOrderId) {
-      showToast("Tidak ada order yang sedang diproses", "error");
-      return;
-    }
-    setIsSubmitting(true);
-    try {
-      const result = await apiRequest<any>("/api/payments", {
-        method: "POST",
-        body: JSON.stringify({
-          orderId: heldOrderId,
-          paymentMethod: "QRIS",
-        }),
-      });
-      const paymentId = result.payment?.id ?? result.id;
-      setQrPaymentId(paymentId);
-      setQrProcessing(true);
-      // start polling for confirmation every 3s
-      const interval = setInterval(async () => {
-        try {
-          const statusRes = await apiRequest<any>(`/api/payments/${paymentId}`);
-          if (statusRes.status === "PAID") {
-            clearInterval(interval);
-            setQrProcessing(false);
-            setReceiptOrder(statusRes.order ?? statusRes);
-            showToast("Pembayaran QRIS berhasil", "success");
-            clearCart();
-            closePaymentModal();
-          }
-        } catch (_) {}
-      }, 3000);
-      setQrPolling(interval as any);
-    } catch (e: any) {
-      showToast(e.message || "Gagal memulai pembayaran QRIS", "error");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const cancelQris = async () => {
-    if (!qrPaymentId) return;
-    setIsSubmitting(true);
-    try {
-      await apiRequest<any>(`/api/payments/${qrPaymentId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ action: "cancel" }),
-      });
-      showToast("Pembayaran QRIS dibatalkan", "error");
-      closePaymentModal();
-    } catch (e: any) {
-      showToast(e.message || "Gagal membatalkan QRIS", "error");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleCancelOrder = () => {
+  // Resume a held order back into the cart
+  const handleResumeHeldOrder = (orderToResume: any) => {
     clearCart();
-    setShowConfirmCancel(false);
-  };
+    setHeldOrderId(orderToResume.id);
 
-  const resumeHeldOrder = (order: any) => {
-    clearCart();
-    setHeldOrderId(order.id);
-    order.items.forEach((item: any) => {
+    if (orderToResume.customer) {
+      setSelectedCustomer(orderToResume.customer);
+    }
+
+    orderToResume.items.forEach((item: any) => {
       addToCart({
         productId: item.productId,
         variantId: item.variantId || undefined,
         quantity: item.quantity,
         notes: item.notes || undefined,
-        addons: item.addons.map((a: any) => a.addonId),
+        addons: (item.addons || []).map((a: any) => a.addonId || a.id),
       });
     });
-    setShowHeldOrders(false);
+
+    if (orderToResume.discount > 0) {
+      setDiscount({
+        type: "FIXED",
+        value: orderToResume.discount,
+        reason: orderToResume.notes || "Diskon Tersimpan",
+      });
+    }
+
+    setHeldOrders((prev) => prev.filter((o) => o.id !== orderToResume.id));
+    setShowHeldOrdersModal(false);
+    showToast(`Pesanan ${orderToResume.orderNumber} dimuat ke keranjang.`, "success");
   };
 
-  if (receiptOrder) {
-    return (
-      <div className="flex h-full flex-col p-6 items-center justify-center text-center">
-        <CheckCircle2 className="w-16 h-16 text-coffee-600 mb-4" />
-        <h2 className="text-2xl font-display text-ink mb-2">Pesanan Selesai</h2>
-        <p className="text-ink-muted mb-6">No. Pesanan: {receiptOrder.orderNumber}</p>
-        
-        <div className="w-full bg-cream rounded-lg p-4 mb-6 text-left text-sm max-h-[40vh] overflow-y-auto">
-          {(receiptOrder?.items || []).map((item: any) => (
-            <div key={item.id} className="flex justify-between py-2 border-b border-border/50 last:border-0">
-              <div>
-                <p className="font-medium">{item.quantity} x {item.product.name}</p>
-                {item.variant && <p className="text-ink-muted text-xs">{item.variant.name}</p>}
-                {item.addons.map((a: any) => (
-                  <p key={a.id} className="text-ink-muted text-xs">+ {a.addon.name}</p>
-                ))}
-              </div>
-              <div className="font-medium">{formatRupiah(item.lineTotal)}</div>
-            </div>
-          ))}
-          <div className="flex justify-between pt-4 mt-2 border-t font-bold text-ink">
-              <span>Total</span>
-              <span>{formatRupiah(receiptOrder.grandTotal)}</span>
-            </div>
-            <div className="flex justify-between pt-2">
-              <span>Metode Pembayaran</span>
-              <span>{receiptOrder.payment?.paymentMethod}</span>
-            </div>
-            {receiptOrder.payment?.paymentMethod === "CASH" && (
-              <>
-                <div className="flex justify-between">
-                  <span>Uang Dibayar</span>
-                  <span>{formatRupiah(receiptOrder.payment.amountTendered)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Kembalian</span>
-                  <span>{formatRupiah(receiptOrder.payment.changeAmount)}</span>
-                </div>
-              </>
-            )}
-        </div>
+  // Handle successful payment completion
+  const handlePaymentSuccess = (completedOrder: any) => {
+    setShowPaymentModal(false);
+    setCurrentOrderForPayment(null);
+    clearCart();
+    setReceiptOrder(completedOrder);
+    refreshActiveShift();
+  };
 
-        <Button className="w-full" onClick={() => setReceiptOrder(null)}>
-          Pesanan Baru
-        </Button>
-      </div>
-    );
-  }
+  // New Transaction
+  const handleNewTransaction = () => {
+    setReceiptOrder(null);
+    clearCart();
+  };
 
   return (
-    <div className="flex h-full flex-col relative">
-      <div className="p-4 border-b border-border bg-surface shrink-0 flex items-center justify-between">
-        <h2 className="font-display text-lg text-ink">
-          {heldOrderId ? "Mengubah Pesanan" : "Pesanan Saat Ini"}
-        </h2>
-        <div className="flex items-center gap-3">
-          {initialHeldOrders.length > 0 && (
-            <button 
-              onClick={() => setShowHeldOrders(true)}
-              className="text-xs text-coffee-600 hover:underline flex items-center gap-1"
+    <div className="flex h-full flex-col relative bg-surface">
+      {/* Header */}
+      <div className="p-4 border-b border-border bg-surface shrink-0">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="font-display text-lg text-ink font-semibold">
+              {heldOrderId ? "Mengubah Pesanan" : "Pesanan Kasir"}
+            </h2>
+            <p className="text-xs text-ink-muted">
+              {cart.length > 0 ? `${cart.reduce((s, i) => s + i.quantity, 0)} item dalam keranjang` : "Keranjang kosong"}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {heldOrders.length > 0 && (
+              <button
+                onClick={() => setShowHeldOrdersModal(true)}
+                className="text-xs text-coffee-700 bg-coffee-50 hover:bg-coffee-100 border border-coffee-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 font-medium transition-colors"
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>{heldOrders.length} Tertunda</span>
+              </button>
+            )}
+
+            {cart.length > 0 && (
+              <button
+                onClick={() => setShowConfirmCancel(true)}
+                className="text-xs text-warning hover:bg-red-50 px-2 py-1.5 rounded-lg transition-colors"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Shift and Member Status Bars */}
+        <div className="mt-3 pt-3 border-t border-border/60 space-y-2">
+          {/* Shift Status Bar */}
+          <div className="flex items-center justify-between bg-cream/70 px-3 py-1.5 rounded-lg border border-border/70 text-xs">
+            {activeShift ? (
+              <div className="flex items-center gap-1.5 text-emerald-700 font-medium">
+                <Unlock className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Shift Aktif ({new Date(activeShift.startTime).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })})</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 text-amber-700 font-medium">
+                <Lock className="w-3.5 h-3.5 text-amber-600" />
+                <span>Shift Belum Dibuka</span>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5">
+              {activeShift ? (
+                <button
+                  type="button"
+                  onClick={() => setShowCloseShiftModal(true)}
+                  className="text-[11px] font-semibold text-coffee-700 hover:text-coffee-900 bg-surface px-2 py-0.5 rounded border border-border transition-colors shadow-xs"
+                >
+                  Tutup Shift
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowOpenShiftModal(true)}
+                  className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 transition-colors shadow-xs"
+                >
+                  Buka Shift
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowShiftHistoryModal(true)}
+                className="text-[11px] text-ink-muted hover:text-ink bg-surface px-1.5 py-0.5 rounded border border-border transition-colors"
+                title="Riwayat Shift"
+              >
+                Riwayat
+              </button>
+            </div>
+          </div>
+
+          {/* Member / Customer Selector Bar */}
+          {selectedCustomer ? (
+            <div className="flex items-center justify-between bg-coffee-50/80 px-3 py-1.5 rounded-lg border border-coffee-200 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <UserCheck className="w-3.5 h-3.5 text-coffee-700 shrink-0" />
+                <div className="truncate">
+                  <span className="font-semibold text-coffee-900">{selectedCustomer.name}</span>
+                  <span className="text-[10px] text-coffee-600 ml-1.5">
+                    ({selectedCustomer.points} Poin)
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowCustomerModal(true)}
+                  className="text-[11px] font-medium text-coffee-700 hover:underline px-1"
+                >
+                  Ganti
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCustomer(null)}
+                  className="text-[11px] font-medium text-warning hover:underline px-1"
+                >
+                  Lepas
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowCustomerModal(true)}
+              className="w-full flex items-center justify-center gap-1.5 py-1 px-2.5 rounded-lg border border-dashed border-border hover:border-coffee-400 bg-surface text-ink-muted hover:text-coffee-800 text-xs transition-colors"
             >
-              <Clock className="w-3 h-3" />
-              {initialHeldOrders.length} Tertunda
-            </button>
-          )}
-          {cart.length > 0 && (
-            <button 
-              onClick={() => setShowConfirmCancel(true)}
-              className="text-xs text-warning hover:underline"
-            >
-              Batalkan
+              <User className="w-3.5 h-3.5" />
+              <span>+ Pilih Member / Pelanggan</span>
             </button>
           )}
         </div>
       </div>
 
+      {/* Cart Item List */}
       {cart.length === 0 ? (
         <div className="flex-1 flex items-center justify-center p-6 text-ink-muted text-center flex-col">
-          <FileText className="w-12 h-12 mb-3 text-ink-muted/30" />
-          <p>Belum ada pesanan.</p>
-          <p className="text-sm mt-1">Pilih produk di sebelah kiri untuk memulai.</p>
+          <div className="w-16 h-16 rounded-full bg-cream border border-border/70 flex items-center justify-center mb-3">
+            <FileText className="w-8 h-8 text-ink-muted/40" />
+          </div>
+          <p className="font-medium text-ink">Belum Ada Item</p>
+          <p className="text-xs text-ink-muted mt-1 max-w-[200px]">
+            Pilih produk dari katalog di sebelah kiri untuk menambahkan ke pesanan.
+          </p>
         </div>
       ) : (
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
           {cart.map((item) => {
             const product = getProduct(item.productId);
             const variant = item.variantId ? getVariant(item.productId, item.variantId) : null;
-            
-            let unitPrice = variant ? variant.price : (product?.price || 0);
-            let addonsPrice = item.addons.reduce((sum, id) => sum + (getAddon(id)?.price || 0), 0);
-            const lineTotal = (unitPrice + addonsPrice) * item.quantity;
+            const { linePrice, unitPrice, addonsPrice } = getItemPrice(item);
+            const itemTotal = linePrice * item.quantity;
 
             return (
-              <div key={item.id} className="bg-cream p-3 rounded-lg border border-border">
-                <div className="flex justify-between gap-2 mb-2">
-                  <div>
-                    <p className="font-medium text-ink leading-tight">{product?.name}</p>
-                    {variant && <p className="text-xs text-ink-muted mt-0.5">{variant.name}</p>}
-                    {item.addons.map(id => (
-                      <p key={id} className="text-xs text-ink-muted mt-0.5">+ {getAddon(id)?.name}</p>
-                    ))}
-                    {item.notes && <p className="text-xs italic text-ink-muted mt-1">&quot;{item.notes}&quot;</p>}
+              <div
+                key={item.id}
+                className="bg-cream/80 p-3.5 rounded-xl border border-border/80 shadow-[0_1px_3px_rgba(0,0,0,0.02)] transition-all hover:border-coffee-300"
+              >
+                <div className="flex justify-between items-start gap-2 mb-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-sm text-ink leading-snug truncate">
+                      {product?.name || "Produk"}
+                    </p>
+
+                    {variant && (
+                      <span className="inline-block mt-0.5 text-[11px] font-medium text-coffee-700 bg-coffee-100/60 px-2 py-0.5 rounded-md">
+                        {variant.name} ({formatRupiah(variant.price)})
+                      </span>
+                    )}
+
+                    {item.addons.length > 0 && (
+                      <div className="mt-1 space-y-0.5">
+                        {item.addons.map((addonId) => {
+                          const addon = getAddon(addonId);
+                          return (
+                            <div key={addonId} className="text-xs text-ink-muted flex items-center gap-1">
+                              <span>+ {addon?.name || "Addon"}</span>
+                              <span className="text-[10px]">({formatRupiah(addon?.price || 0)})</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {item.notes && (
+                      <p className="text-xs italic text-ink-muted/90 mt-1 bg-surface/70 px-2 py-1 rounded border border-border/50">
+                        &quot;{item.notes}&quot;
+                      </p>
+                    )}
                   </div>
-                  <div className="font-medium text-ink whitespace-nowrap">
-                    {formatRupiah(lineTotal)}
+
+                  <div className="text-right shrink-0">
+                    <p className="font-bold text-sm text-ink">{formatRupiah(itemTotal)}</p>
+                    {item.quantity > 1 && (
+                      <p className="text-[10px] text-ink-muted">@{formatRupiah(linePrice)}</p>
+                    )}
                   </div>
                 </div>
-                
-                <div className="flex items-center justify-between pt-2 border-t border-border/50">
-                  <div className="flex items-center gap-3">
+
+                {/* Quantity and Remove Toolbar */}
+                <div className="flex items-center justify-between pt-2 border-t border-border/60">
+                  <div className="flex items-center gap-2">
                     <button
-                      onClick={() => updateCartItem(item.id, { quantity: Math.max(1, item.quantity - 1) })}
-                      className="w-6 h-6 rounded-full bg-surface border border-border flex items-center justify-center text-ink"
+                      type="button"
+                      onClick={() => {
+                        if (item.quantity <= 1) {
+                          removeCartItem(item.id);
+                        } else {
+                          updateCartItem(item.id, { quantity: item.quantity - 1 });
+                        }
+                      }}
+                      className="w-7 h-7 rounded-lg bg-surface border border-border flex items-center justify-center text-ink hover:bg-cream active:scale-95 transition-all"
                     >
-                      <Minus className="w-3 h-3" />
+                      <Minus className="w-3.5 h-3.5" />
                     </button>
-                    <span className="text-sm font-medium w-4 text-center">{item.quantity}</span>
+
+                    <span className="text-sm font-bold w-6 text-center text-ink">
+                      {item.quantity}
+                    </span>
+
                     <button
+                      type="button"
                       onClick={() => updateCartItem(item.id, { quantity: item.quantity + 1 })}
-                      className="w-6 h-6 rounded-full bg-surface border border-border flex items-center justify-center text-ink"
+                      className="w-7 h-7 rounded-lg bg-surface border border-border flex items-center justify-center text-ink hover:bg-cream active:scale-95 transition-all"
                     >
-                      <Plus className="w-3 h-3" />
+                      <Plus className="w-3.5 h-3.5" />
                     </button>
                   </div>
+
                   <button
+                    type="button"
                     onClick={() => removeCartItem(item.id)}
-                    className="p-1 text-ink-subtle hover:text-warning"
+                    className="p-1.5 text-ink-subtle hover:text-warning hover:bg-red-50 rounded-lg transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -335,150 +445,171 @@ useEffect(() => {
         </div>
       )}
 
-      {/* Cart Summary & Actions */}
-      <div className="bg-surface p-4 border-t border-border shrink-0 shadow-[0_-4px_12px_rgba(0,0,0,0.02)]">
-        <div className="space-y-2 mb-4">
-          <div className="flex justify-between text-sm text-ink-subtle">
-            <span>Subtotal</span>
-            <span>{formatRupiah(cartSubtotal)}</span>
+      {/* Cart Summary & Checkout Footer */}
+      <div className="bg-surface p-4 border-t border-border shrink-0 shadow-[0_-4px_16px_rgba(0,0,0,0.03)] space-y-3">
+        {/* Discount Button / Active Discount Banner */}
+        {discount ? (
+          <div className="flex items-center justify-between p-2.5 rounded-xl bg-coffee-50 border border-coffee-200">
+            <div className="flex items-center gap-2">
+              <Tag className="w-4 h-4 text-coffee-700" />
+              <div>
+                <p className="text-xs font-semibold text-coffee-800">
+                  Diskon: -{formatRupiah(discountAmount)}
+                  {discount.type === "PERCENT" ? ` (${discount.value}%)` : ""}
+                </p>
+                {discount.reason && (
+                  <p className="text-[10px] text-coffee-600 truncate max-w-[180px]">
+                    {discount.reason}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setShowDiscountModal(true)}
+                className="text-[11px] font-medium text-coffee-700 hover:underline px-1.5 py-0.5"
+              >
+                Ubah
+              </button>
+              <button
+                type="button"
+                onClick={clearDiscount}
+                className="text-[11px] font-medium text-warning hover:underline px-1.5 py-0.5"
+              >
+                Hapus
+              </button>
+            </div>
           </div>
-          <div className="flex justify-between text-lg font-bold text-ink pt-2 border-t border-border">
-            <span>Total</span>
-            <span>{formatRupiah(cartTotal)}</span>
+        ) : (
+          <button
+            type="button"
+            disabled={cart.length === 0}
+            onClick={() => setShowDiscountModal(true)}
+            className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-dashed border-coffee-300 bg-coffee-50/50 text-coffee-700 text-xs font-semibold hover:bg-coffee-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Tag className="w-3.5 h-3.5" />
+            + Tambah Diskon / Promo
+          </button>
+        )}
+
+        {/* Pricing Breakdown */}
+        <div className="space-y-1.5 text-xs text-ink-subtle">
+          <div className="flex justify-between">
+            <span>Subtotal</span>
+            <span className="font-medium text-ink">{formatRupiah(cartSubtotal)}</span>
+          </div>
+
+          {discount && discountAmount > 0 && (
+            <div className="flex justify-between text-coffee-700 font-medium">
+              <span>Potongan Diskon</span>
+              <span>-{formatRupiah(discountAmount)}</span>
+            </div>
+          )}
+
+          <div className="flex justify-between text-base font-bold text-ink pt-2 border-t border-border">
+            <span>Total Pembayaran</span>
+            <span className="text-coffee-800 text-lg">{formatRupiah(cartTotal)}</span>
           </div>
         </div>
-        
-        <div className="grid grid-cols-2 gap-2">
-            <Button 
-              variant="secondary" 
-              disabled={cart.length === 0 || isSubmitting}
-              onClick={startCheckout}
-              className="w-full text-coffee-700 hover:text-coffee-800"
-            >
-              Bayar
-            </Button>
+
+        {/* Action Buttons */}
+        <div className="grid grid-cols-3 gap-2 pt-1">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={cart.length === 0 || isSubmitting}
+            onClick={handleHoldOrder}
+            className="flex items-center justify-center gap-1 text-xs"
+            title="Simpan pesanan untuk dilanjutkan nanti"
+          >
+            <PauseCircle className="w-3.5 h-3.5" />
+            <span>Simpan</span>
+          </Button>
+
+          <Button
+            type="button"
+            disabled={cart.length === 0 || isSubmitting}
+            onClick={handleStartCheckout}
+            className="col-span-2 bg-coffee-600 hover:bg-coffee-700 text-surface flex items-center justify-center gap-2 font-semibold shadow-sm"
+          >
+            {isSubmitting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <CreditCard className="w-4 h-4" />
+            )}
+            <span>Bayar &bull; {formatRupiah(cartTotal)}</span>
+          </Button>
         </div>
       </div>
 
-      {showConfirmCancel && (
-        <Modal
-          open={true}
-          onClose={() => setShowConfirmCancel(false)}
-          title="Batalkan Pesanan?"
-        >
-          <p className="text-sm text-ink-muted mb-6">
-            Seluruh item di keranjang akan dihapus. Anda yakin?
-          </p>
-          <div className="flex justify-end gap-3">
-            <Button variant="secondary" onClick={() => setShowConfirmCancel(false)}>Tutup</Button>
-            <Button variant="danger" onClick={handleCancelOrder}>Ya, Batalkan</Button>
-          </div>
-        </Modal>
-      )}
-      {showPaymentModal && (
-        <Modal
-          open={true}
-          onClose={closePaymentModal}
-          title="Pembayaran"
-        >
-          <div className="space-y-4">
-            <div className="flex items-center space-x-4">
-              <label className="flex items-center">
-                <input
-                  type="radio"
-                  value="CASH"
-                  checked={paymentMethod === "CASH"}
-                  onChange={() => setPaymentMethod("CASH")}
-                  className="mr-2"
-                />
-                Tunai
-              </label>
-              <label className="flex items-center">
-                <input
-                  type="radio"
-                  value="QRIS"
-                  checked={paymentMethod === "QRIS"}
-                  onChange={() => setPaymentMethod("QRIS")}
-                  className="mr-2"
-                />
-                QRIS
-              </label>
-            </div>
+      {/* MODALS */}
 
-            {paymentMethod === "CASH" && (
-              <div className="flex flex-col space-y-2">
-                <label className="text-sm font-medium">Jumlah uang diterima</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={cashTendered}
-                  onChange={(e) => setCashTendered(parseInt(e.target.value) || 0)}
-                  className="border p-2 rounded"
-                />
-              </div>
-            )}
-
-            {paymentMethod === "QRIS" && (
-              <div className="flex flex-col items-center space-y-2">
-                {qrProcessing ? (
-                  <p className="text-sm text-ink-muted">Menunggu konfirmasi QRIS...</p>
-                ) : (
-                  <p className="text-sm text-ink-muted">Tekan &quot;Mulai&quot; untuk memulai pembayaran QRIS.</p>
-                )}
-                {!qrPaymentId && (
-                  <Button onClick={initiateQris} disabled={isSubmitting} className="w-full">
-                    Mulai QRIS
-                  </Button>
-                )}
-                {qrPaymentId && (
-                  <Button onClick={cancelQris} disabled={isSubmitting} variant="danger" className="w-full">
-                    Batalkan QRIS
-                  </Button>
-                )}
-              </div>
-            )}
-
-            <div className="flex justify-end space-x-2 pt-4">
-              <Button variant="secondary" onClick={closePaymentModal} disabled={isSubmitting}>Batal</Button>
-              {paymentMethod === "CASH" && (
-                <Button onClick={processCash} disabled={isSubmitting || cashTendered <= 0}>Bayar</Button>
-              )}
-              {paymentMethod === "QRIS" && qrPaymentId && (
-                <Button onClick={() => {}} disabled={true}>Menunggu...</Button>
-              )}
-            </div>
-          </div>
-        </Modal>
+      {/* Discount Modal */}
+      {showDiscountModal && (
+        <DiscountModal onClose={() => setShowDiscountModal(false)} />
       )}
 
-      {showHeldOrders && (
+      {/* Payment Modal */}
+      {showPaymentModal && currentOrderForPayment && (
+        <PaymentModal
+          order={currentOrderForPayment}
+          onClose={() => setShowPaymentModal(false)}
+          onSuccess={handlePaymentSuccess}
+        />
+      )}
+
+      {/* Receipt Modal */}
+      {receiptOrder && (
+        <ReceiptModal
+          order={receiptOrder}
+          storeSettings={storeSettings}
+          onClose={() => setReceiptOrder(null)}
+          onNewOrder={handleNewTransaction}
+        />
+      )}
+
+      {/* Held Orders Modal */}
+      {showHeldOrdersModal && (
         <Modal
           open={true}
-          onClose={() => setShowHeldOrders(false)}
-          title="Pesanan Tertunda"
+          onClose={() => setShowHeldOrdersModal(false)}
+          title="Daftar Pesanan Tertunda"
         >
-          <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-2">
-            {initialHeldOrders.length === 0 ? (
-              <p className="text-sm text-ink-muted">Tidak ada pesanan tertunda.</p>
+          <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+            {heldOrders.length === 0 ? (
+              <div className="text-center py-8 text-ink-muted text-xs">
+                Tidak ada pesanan yang sedang tertunda.
+              </div>
             ) : (
-              initialHeldOrders.map((o) => (
-                <div key={o.id} className="p-4 rounded-lg border border-border bg-cream flex flex-col gap-3">
+              heldOrders.map((o) => (
+                <div
+                  key={o.id}
+                  className="p-3.5 rounded-xl border border-border bg-cream/70 flex flex-col gap-2.5"
+                >
                   <div className="flex justify-between items-start">
                     <div>
-                      <h4 className="font-medium text-ink">{o.orderNumber}</h4>
-                      <p className="text-xs text-ink-muted mt-1">
-                        {new Date(o.updatedAt).toLocaleString("id-ID")}
+                      <h4 className="font-bold text-sm text-ink">{o.orderNumber}</h4>
+                      <p className="text-[11px] text-ink-muted mt-0.5">
+                        {new Date(o.createdAt || o.updatedAt).toLocaleTimeString("id-ID", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}{" "}
+                        &bull; {(o.items || []).length} item
                       </p>
                     </div>
-                    <span className="font-bold text-coffee-700">{formatRupiah(o.grandTotal)}</span>
+                    <span className="font-bold text-sm text-coffee-800">
+                      {formatRupiah(o.grandTotal)}
+                    </span>
                   </div>
-                  <Button 
-                    variant="secondary" 
-                    size="sm" 
-                    className="w-full"
-                    onClick={() => resumeHeldOrder(o)}
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="w-full text-xs"
+                    onClick={() => handleResumeHeldOrder(o)}
                   >
-                    Ambil Pesanan
+                    Buka & Lanjutkan Pesanan
                   </Button>
                 </div>
               ))
@@ -486,6 +617,74 @@ useEffect(() => {
           </div>
         </Modal>
       )}
+
+      {/* Confirm Cancel Modal */}
+      {showConfirmCancel && (
+        <Modal
+          open={true}
+          onClose={() => setShowConfirmCancel(false)}
+          title="Batalkan Seluruh Pesanan?"
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-ink-muted">
+              Seluruh produk di keranjang dan diskon yang telah dipilih akan dihapus. Anda yakin
+              ingin melanjutkan?
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" onClick={() => setShowConfirmCancel(false)}>
+                Kembali
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  clearCart();
+                  setShowConfirmCancel(false);
+                }}
+              >
+                Ya, Batalkan
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Customer Select Modal */}
+      {showCustomerModal && (
+        <CustomerSelectModal
+          onClose={() => setShowCustomerModal(false)}
+          onSelect={(customer) => {
+            setSelectedCustomer(customer);
+            setShowCustomerModal(false);
+          }}
+        />
+      )}
+
+      {/* Open Shift Modal */}
+        {showOpenShiftModal && (
+          <OpenShiftModal
+            onSuccess={(shift: any) => {
+              setActiveShift(shift);
+              setShowOpenShiftModal(false);
+            }}
+          />
+        )}
+
+      {/* Close Shift Modal */}
+        {showCloseShiftModal && activeShift && (
+          <CloseShiftModal
+            shiftSummary={activeShift}
+            onClose={() => setShowCloseShiftModal(false)}
+            onSuccess={(closedShift: any) => {
+              setActiveShift(null);
+              setShowCloseShiftModal(false);
+            }}
+          />
+        )}
+
+      {/* Shift History Modal */}
+        {showShiftHistoryModal && (
+          <ShiftHistoryModal onClose={() => setShowShiftHistoryModal(false)} />
+        )}
     </div>
   );
 }
