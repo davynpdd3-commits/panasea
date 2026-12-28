@@ -118,7 +118,7 @@ export default function ReportsDashboard() {
       {/* Empty State when no transactions found */}
       {!loading && !error && data && !hasData && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="report-summary">
             <SummaryCard
               title="Total Omzet"
               value={formatIDR(0)}
@@ -128,7 +128,7 @@ export default function ReportsDashboard() {
             <SummaryCard
               title="Total Transaksi"
               value="0"
-              subtitle="Transaksi lunas berhasil"
+              subtitle="Struk lunas"
               icon={<Receipt className="w-5 h-5" />}
             />
             <SummaryCard
@@ -140,14 +140,14 @@ export default function ReportsDashboard() {
             <SummaryCard
               title="Total Item Terjual"
               value="0"
-              subtitle="Kuantitas menu terjual"
+              subtitle="Dari seluruh struk lunas"
               icon={<ShoppingBag className="w-5 h-5" />}
             />
           </div>
 
           <EmptyState
             title="Tidak Ada Data Penjualan"
-            description="Belum ada transaksi berstatus PAID pada rentang tanggal ini. Silakan pilih rentang tanggal lain atau gunakan filter 7 Hari / Bulan Ini."
+            description="Belum ada transaksi lunas. Coba pilih tanggal lain."
           />
         </div>
       )}
@@ -156,7 +156,7 @@ export default function ReportsDashboard() {
       {!loading && !error && data && hasData && (
         <>
           {/* Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="report-summary">
             <SummaryCard
               title="Total Omzet"
               value={formatIDR(data.summary.revenue)}
@@ -166,7 +166,7 @@ export default function ReportsDashboard() {
             <SummaryCard
               title="Total Transaksi"
               value={data.summary.transactionCount.toLocaleString("id-ID")}
-              subtitle="Transaksi lunas berhasil"
+              subtitle="Struk lunas"
               icon={<Receipt className="w-5 h-5" />}
             />
             <SummaryCard
@@ -178,7 +178,7 @@ export default function ReportsDashboard() {
             <SummaryCard
               title="Total Item Terjual"
               value={data.summary.totalItemsSold.toLocaleString("id-ID")}
-              subtitle="Kuantitas menu terjual"
+              subtitle="Dari seluruh struk lunas"
               icon={<ShoppingBag className="w-5 h-5" />}
             />
           </div>

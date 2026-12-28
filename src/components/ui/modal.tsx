@@ -27,7 +27,7 @@ export function Modal({ open, onClose, title, children, widthClassName = "max-w-
   if (!open || !mounted) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-coffee-900/40 px-4 py-4">
+    <div data-lenis-prevent className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-coffee-900/40 px-4 py-4">
       <div
         role="dialog"
         aria-modal="true"
