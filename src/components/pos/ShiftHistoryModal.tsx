@@ -69,14 +69,14 @@ export function ShiftHistoryModal({ onClose }: ShiftHistoryModalProps) {
                       <div>
                         <p className="font-bold text-sm text-ink">{shift.cashier?.name || "Kasir"}</p>
                         <p className="text-[11px] text-ink-muted">
-                          Buka: {new Date(shift.openedAt).toLocaleString("id-ID", {
+                          Buka: {new Date(shift.openedAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta",
                             day: "2-digit",
                             month: "short",
                             hour: "2-digit",
                             minute: "2-digit",
                           })}
                           {shift.closedAt && (
-                            <> &bull; Tutup: {new Date(shift.closedAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</>
+                            <> &bull; Tutup: {new Date(shift.closedAt).toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" })}</>
                           )}
                         </p>
                       </div>

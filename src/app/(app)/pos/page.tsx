@@ -57,7 +57,7 @@ export default async function PosPage() {
   ]);
 
   return (
-    <div className="-m-4 flex h-[calc(100vh-theme(spacing.16)-theme(spacing.8))] flex-col md:-m-8 md:h-[calc(100vh-theme(spacing.16)-theme(spacing.16))]">
+    <div className="-mx-4 -my-6 h-[calc(100dvh-4rem)] md:-m-8">
       <PosLayout
         categories={categories}
         products={products}

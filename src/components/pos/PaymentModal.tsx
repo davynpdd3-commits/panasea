@@ -172,6 +172,7 @@ export function PaymentModal({ order, onClose, onSuccess, onTicketChange }: Paym
         body: JSON.stringify({ action: "cancel" }),
       });
       onTicketChange(cancelled.order);
+      setErrorMessage(null);
       setQrPaymentId(null);
       setQrProcessing(false);
       showToast("Sesi pembayaran QRIS dibatalkan.", "success");
@@ -251,7 +252,7 @@ export function PaymentModal({ order, onClose, onSuccess, onTicketChange }: Paym
             }`}
           >
             <QrCode className="w-5 h-5" />
-            QRIS Digital
+            QRIS Manual
           </button>
         </div>
 

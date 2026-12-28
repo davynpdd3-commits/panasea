@@ -64,6 +64,8 @@
     top: 0 !important;
     width: 80mm !important;
     max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
     margin: 0 !important;
     padding: 6mm !important;
     border: none !important;
@@ -77,3 +79,11 @@
   }
 }
 
+
+@layer utilities {
+  .text-ink-subtle { color: #746554; }
+  .placeholder\:text-ink-subtle::placeholder { color: #746554; }
+}
+@media (max-width: 767px) {
+  input, textarea, select { font-size: 16px; }
+}

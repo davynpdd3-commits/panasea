@@ -13,7 +13,7 @@ export function PosCatalog() {
 
   const filteredProducts = products.filter((p) => {
     if (activeCategory && p.categoryId !== activeCategory) return false;
-    if (searchQuery && !p.name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+    if (searchQuery && ![p.name, p.sku, p.id.slice(-6)].some(value => value?.toLowerCase().includes(searchQuery.trim().toLowerCase()))) return false;
     return true;
   });
 
@@ -37,7 +37,7 @@ export function PosCatalog() {
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
           <Input 
-            placeholder="Cari produk..." 
+            aria-label="Cari produk" placeholder="Cari nama atau kode produk"
             className="pl-9 bg-cream/50" 
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -81,15 +81,18 @@ export function PosCatalog() {
             Produk tidak ditemukan.
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(145px,100%),1fr))] gap-3">
             {filteredProducts.map((product) => (
               <button
                 key={product.id}
                 onClick={() => handleProductClick(product)}
                 className="group flex flex-col text-left overflow-hidden rounded-xl border border-border bg-surface transition-all hover:border-coffee-300 hover:shadow-sm"
               >
-                <div className="flex-1 p-4">
+                <div className="flex-1 p-3 min-w-0 w-full break-words">
                   <h3 className="font-medium text-ink group-hover:text-coffee-600 line-clamp-2">{product.name}</h3>
+                  {products.some(p => p.id !== product.id && p.name.trim().toLowerCase() === product.name.trim().toLowerCase()) && (
+                    <span className="text-xs text-coffee-700">Kode {product.sku || product.id.slice(-6)}</span>
+                  )}
                   <p className="mt-1 text-sm text-ink-muted">
                     {product.variants.length > 0 ? "Mulai dari " : ""}
                     {formatRupiah(
@@ -99,10 +102,12 @@ export function PosCatalog() {
                     )}
                   </p>
                 </div>
-                {(product.variants.length > 0 || product.addons.length > 0) && (
-                  <div className="bg-cream/50 px-4 py-2 text-xs text-ink-subtle border-t border-border group-hover:bg-coffee-50 group-hover:text-coffee-700 transition-colors">
-                    Pilih Opsi &rarr;
+                {(product.variants.length > 0 || product.addons.length > 0) ? (
+                  <div className="w-full bg-cream/50 px-3 py-2 text-xs text-ink-subtle border-t border-border group-hover:bg-coffee-50 group-hover:text-coffee-700 transition-colors">
+                    Pilih opsi &rarr;
                   </div>
+                ) : (
+                  <div className="w-full border-t border-border bg-cream/50 px-3 py-2 text-xs text-coffee-700">+ Tambah</div>
                 )}
               </button>
             ))}

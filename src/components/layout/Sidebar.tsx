@@ -53,7 +53,7 @@ export function Sidebar({ className, onNavigate, permissions = [] }: SidebarProp
 
   return (
     <nav
-      className={cn("flex h-full flex-col bg-coffee-700 text-coffee-50", className)}
+      className={cn("flex flex-col bg-coffee-700 text-coffee-50", className)}
       aria-label="Navigasi utama"
     >
       <div className="flex h-16 items-center gap-2 px-5">
@@ -84,6 +84,7 @@ export function Sidebar({ className, onNavigate, permissions = [] }: SidebarProp
           return (
             <li key={item.href}>
               <Link
+                aria-current={isActive ? "page" : undefined}
                 href={item.href}
                 onClick={onNavigate}
                 className={cn(

@@ -190,7 +190,7 @@ export function InventoryManager({ canManage, initialLow }: { canManage: boolean
       )}
       {state.status === "success" && state.items.length > 0 && (
         <>
-          <table className="w-full text-left text-sm">
+          <div className="overflow-x-auto"><table className="w-full min-w-[800px] text-left text-sm [&_td]:pr-3 [&_th]:pr-3">
             <thead>
               <tr className="border-b border-border text-ink-subtle">
                 <th className="py-2 font-medium">Bahan Baku</th>
@@ -236,7 +236,7 @@ export function InventoryManager({ canManage, initialLow }: { canManage: boolean
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <div className="mt-3">
             <Pagination page={page} pageSize={pageSize} total={state.total} onPageChange={setPage} />
           </div>

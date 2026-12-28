@@ -16,7 +16,7 @@ export default async function ReportsPage() {
   }
 
   return (
-    <section className="p-6 md:p-8 lg:p-12">
+    <section>
       <h1 className="mb-6 text-2xl font-bold text-ink">Laporan Penjualan</h1>
       <ReportsDashboard />
     </section>

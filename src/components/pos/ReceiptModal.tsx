@@ -28,8 +28,8 @@ export function ReceiptModal({
   const receiptRef = useRef<HTMLDivElement>(null);
 
   const storeName = storeSettings?.name || "PANASEA COFFEE & EATERY";
-  const storeAddress = storeSettings?.address || "Jl. Kopi Segar No. 8, Indonesia";
-  const storePhone = storeSettings?.phone || "0812-3456-7890";
+  const storeAddress = storeSettings?.address || "";
+  const storePhone = storeSettings?.phone || "";
   const receiptFooter = storeSettings?.receiptFooter || "Terima Kasih Atas Kunjungan Anda!\nSilakan Datang Kembali";
 
   const handlePrint = () => {
@@ -56,10 +56,13 @@ export function ReceiptModal({
     : new Date().toLocaleString("id-ID");
 
   const payment = order?.payment;
+  const paid = payment?.status === "PAID" && order?.status === "COMPLETED";
+  const paymentLabel = paid ? "LUNAS" : order?.status === "CANCELLED" ? "DIBATALKAN"
+    : payment?.status === "PENDING" ? "MENUNGGU KONFIRMASI" : "BELUM DIBAYAR";
   const isCash = payment?.paymentMethod === "CASH";
 
   return (
-    <Modal open={true} onClose={onClose} title="Struk Pembayaran">
+    <Modal open={true} onClose={onClose} title={paid ? "Struk Pembayaran" : "Rincian Pesanan"}>
       <div className="space-y-4">
         {/* Printable Thermal Receipt Box */}
         <div
@@ -181,11 +184,11 @@ export function ReceiptModal({
             <div className="flex justify-between">
               <span className="text-zinc-600">Metode Bayar</span>
               <span className="font-bold text-zinc-800">
-                {payment?.paymentMethod === "CASH" ? "TUNAI" : (payment?.paymentMethod || "TUNAI")}
+                {payment?.paymentMethod === "CASH" ? "TUNAI" : (payment?.paymentMethod || "—")}
               </span>
             </div>
 
-            {isCash && payment?.amountTendered !== null && (
+            {paid && isCash && payment?.amountTendered !== null && (
               <>
                 <div className="flex justify-between">
                   <span className="text-zinc-600">Uang Diterima</span>
@@ -198,12 +201,10 @@ export function ReceiptModal({
               </>
             )}
 
-            {payment?.paymentMethod === "QRIS" && (
-              <div className="flex justify-between text-emerald-700 font-semibold">
-                <span>Status</span>
-                <span>LUNAS (QRIS)</span>
-              </div>
-            )}
+            <div className="flex justify-between font-semibold">
+              <span>Status</span>
+              <span>{paymentLabel}</span>
+            </div>
           </div>
 
           {/* Footer */}

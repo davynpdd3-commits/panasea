@@ -17,7 +17,7 @@ export function AppShell({ children, user }: AppShellProps) {
   return (
     <div className="flex min-h-screen bg-cream">
       {/* Desktop sidebar */}
-      <Sidebar className="hidden w-60 shrink-0 md:flex" permissions={user.permissions} />
+      <Sidebar className="sticky top-0 hidden h-dvh w-52 shrink-0 md:flex xl:w-60" permissions={user.permissions} />
 
       {/* Mobile sidebar drawer */}
       {mobileNavOpen && (

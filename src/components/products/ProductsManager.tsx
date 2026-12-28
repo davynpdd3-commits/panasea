@@ -24,6 +24,7 @@ interface Category {
 }
 
 interface Product {
+  sku?: string | null;
   id: string;
   name: string;
   price: number;
@@ -216,7 +217,7 @@ export function ProductsManager({ canManage }: { canManage: boolean }) {
       )}
       {state.status === "success" && state.items.length > 0 && (
         <>
-          <table className="w-full text-left text-sm">
+          <div className="overflow-x-auto"><table className="w-full min-w-[800px] text-left text-sm [&_td]:pr-3 [&_th]:pr-3">
             <thead>
               <tr className="border-b border-border text-ink-subtle">
                 <th className="py-2 font-medium">Nama</th>
@@ -230,7 +231,7 @@ export function ProductsManager({ canManage }: { canManage: boolean }) {
             <tbody>
               {state.items.map((product) => (
                 <tr key={product.id} className="border-b border-border last:border-0">
-                  <td className="py-2.5 text-ink">{product.name}</td>
+                  <td className="py-2.5 text-ink">{product.name}<span className="block text-xs text-ink-muted">Kode {product.sku || product.id.slice(-6)}</span></td>
                   <td className="py-2.5 text-ink-muted">{product.category.name}</td>
                   <td className="py-2.5 text-ink-muted">{formatRupiah(product.price)}</td>
                   <td className="py-2.5 text-ink-muted">{product._count.variants || "—"}</td>
@@ -251,7 +252,7 @@ export function ProductsManager({ canManage }: { canManage: boolean }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <div className="mt-3">
             <Pagination page={page} pageSize={pageSize} total={state.total} onPageChange={setPage} />
           </div>

@@ -92,7 +92,7 @@ export default function DateFilter({ onChange }: DateFilterProps) {
           <span>Periode:</span>
         </div>
 
-        <div className="inline-flex p-1 bg-cream/70 rounded-lg border border-border gap-1 flex-wrap">
+        <div className="grid w-full grid-cols-2 sm:w-auto sm:inline-flex p-1 bg-cream/70 rounded-lg border border-border gap-1 flex-wrap">
           <button
             type="button"
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-all ${
