@@ -34,7 +34,7 @@ export async function listCustomers(params: {
     db.customer.findMany({
       where,
       include: {
-        _count: { select: { orders: true } },
+        _count: { select: { orders: { where: { status: { not: "DELETED" } } } } },
       },
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * pageSize,
@@ -54,6 +54,7 @@ export async function getCustomer(id: string) {
         take: 20,
       },
       orders: {
+        where: { status: { not: "DELETED" } },
         take: 10,
         orderBy: { createdAt: "desc" },
         include: {
@@ -62,7 +63,7 @@ export async function getCustomer(id: string) {
           },
         },
       },
-      _count: { select: { orders: true, pointsLog: true } },
+      _count: { select: { orders: { where: { status: { not: "DELETED" } } }, pointsLog: true } },
     },
   });
 

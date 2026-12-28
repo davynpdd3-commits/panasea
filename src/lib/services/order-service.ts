@@ -196,7 +196,7 @@ export async function updateOrderStatus(orderId: string, status: OrderStatus, ca
 
 export async function getOrderById(orderId: string) {
   return db.order.findUnique({
-    where: { id: orderId },
+    where: { id: orderId, status: { not: "DELETED" } },
     include: {
       payment: true,
       customer: {
@@ -242,7 +242,7 @@ export async function listOrders(params: ListOrdersParams) {
   const page = Math.max(1, params.page || 1);
   const pageSize = Math.min(100, Math.max(1, params.pageSize || 20));
 
-  const where: Prisma.OrderWhereInput = {};
+  const where: Prisma.OrderWhereInput = { status: { not: "DELETED" } };
 
   if (params.status) {
     where.status = params.status;
@@ -452,34 +452,76 @@ export async function refundOrder(params: {
       },
     });
 
-    // Reverse the actual stock movements even if the recipe changed after sale.
-    const movements = await tx.inventoryMovement.findMany({
-      where: { referenceType: "SALE", referenceId: order.id, type: "STOCK_OUT" },
-    });
-    for (const movement of movements) {
-      await recordMovementInTx(tx, {
-        ingredientId: movement.ingredientId, quantity: movement.quantity,
-        type: "STOCK_IN", referenceType: "REFUND", referenceId: order.id,
-        note: "Refund " + order.orderNumber, createdById: params.cashierId,
-      });
-    }
-
-    // 4. If customer had earned points from this order, rollback points
-    if (order.customerId && order.grandTotal > 0) {
-      const pointsToDeduct = Math.floor(order.grandTotal / 10000);
-      if (pointsToDeduct > 0) {
-        await addCustomerPointsInTx(
-          tx,
-          order.customerId,
-          -pointsToDeduct,
-          order.id,
-          `Pembatalan poin dari refund pesanan ${order.orderNumber}`,
-          "REDEEM"
-        );
-      }
-    }
+    await reverseSale(tx, order, params.cashierId, "REFUND");
 
     return { ...updatedOrder, payment: { ...order.payment!, status: "CANCELLED" } };
   });
 }
 
+
+// Reverse the recorded sale, even if recipes or the points policy have changed.
+async function reverseSale(
+  tx: Prisma.TransactionClient,
+  order: { id: string; orderNumber: string; customerId: string | null },
+  userId: string,
+  cause: "REFUND" | "DELETE",
+) {
+  const note = (cause === "REFUND" ? "Refund " : "Koreksi transaksi ") + order.orderNumber;
+  const movements = await tx.inventoryMovement.findMany({
+    where: { referenceType: "SALE", referenceId: order.id, type: "STOCK_OUT" },
+    orderBy: { ingredientId: "asc" },
+  });
+  for (const movement of movements) {
+    const { ingredient } = await recordMovementInTx(tx, {
+      ingredientId: movement.ingredientId, quantity: movement.quantity,
+      type: "STOCK_IN", referenceType: cause, referenceId: order.id,
+      note, createdById: userId,
+    });
+    if (ingredient.unitId !== movement.unitId) {
+      throw new ConflictError("Satuan bahan berubah. Periksa satuan " + ingredient.name + " sebelum melanjutkan.");
+    }
+  }
+  if (order.customerId) {
+    const points = await tx.customerPoint.aggregate({
+      where: { orderId: order.id, customerId: order.customerId, type: "EARN" },
+      _sum: { points: true },
+    });
+    const earned = points._sum.points ?? 0;
+    if (earned > 0) {
+      await addCustomerPointsInTx(tx, order.customerId, -earned, order.id, note, "REDEEM");
+    }
+  }
+}
+
+// Keep the original ticket number and deletion record for reconciliation.
+export async function deleteTransaction(input: {
+  id: string; ownerId: string; reason: string; expectedUpdatedAt: string;
+  expectedStatus: OrderStatus; expectedPayment: string | null;
+}) {
+  return db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${input.id} FOR UPDATE`;
+    const order = await tx.order.findUnique({ where: { id: input.id }, include: { payment: true } });
+    if (!order || order.status === "DELETED") throw new NotFoundError("Transaksi");
+    const payment = order.payment;
+    if (order.updatedAt.getTime() !== Date.parse(input.expectedUpdatedAt)
+        || order.status !== input.expectedStatus || (payment?.status ?? null) !== input.expectedPayment) {
+      throw new ConflictError("Transaksi berubah. Muat ulang riwayat dan periksa kembali.");
+    }
+    if ((order.status === "COMPLETED") !== (payment?.status === "PAID")) {
+      throw new ConflictError("Status pembayaran tidak sesuai dengan pesanan. Periksa transaksi ini.");
+    }
+    const audit = {
+      deletedBy: input.ownerId, deletedAt: new Date().toISOString(), reason: input.reason,
+      status: order.status, paymentStatus: payment?.status ?? null, originalNotes: order.notes,
+    };
+    await tx.order.update({
+      where: { id: order.id }, data: { status: "DELETED", notes: JSON.stringify(audit) },
+    });
+    if (payment && ["PAID", "PENDING"].includes(payment.status)) {
+      await tx.payment.update({
+        where: { id: payment.id, status: payment.status }, data: { status: "CANCELLED" },
+      });
+    }
+    if (payment?.status === "PAID") await reverseSale(tx, order, input.ownerId, "DELETE");
+  });
+}
