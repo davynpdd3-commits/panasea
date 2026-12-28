@@ -16,7 +16,7 @@ const formatIDR = (value: number) =>
   }).format(value);
 
 const METHOD_LABELS: Record<string, string> = {
-  CASH: "Tunai",
+  CASH: "Tunai (Cash)",
   QRIS: "QRIS",
   TRANSFER: "Transfer Bank",
   DEBIT: "Kartu Debit",
@@ -24,8 +24,8 @@ const METHOD_LABELS: Record<string, string> = {
 };
 
 const METHOD_COLORS: Record<string, string> = {
-  CASH: "#67826e",
-  QRIS: "#bc5f37",
+  CASH: "#B65F4A",     // Terracotta
+  QRIS: "#5B7A52",     // Olive green
   TRANSFER: "#CC9A4F", // Caramel gold
   DEBIT: "#4E6E80",    // Slate blue
   CREDIT: "#7A3F32",   // Deep terracotta
@@ -45,7 +45,7 @@ export default function PaymentBreakdownChart({ data }: PaymentBreakdownChartPro
           </div>
           <div>
             <h2 className="font-display font-bold text-base text-ink">Metode Pembayaran</h2>
-            <p className="text-xs text-ink-muted">Berdasarkan transaksi lunas</p>
+            <p className="text-xs text-ink-muted">Proporsi pembayaran transaksi yang telah diselesaikan (PAID)</p>
           </div>
         </div>
         <div className="flex flex-col items-center justify-center py-10 text-center">

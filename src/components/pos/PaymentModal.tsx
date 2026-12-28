@@ -191,7 +191,7 @@ export function PaymentModal({ order, onClose, onSuccess, onTicketChange }: Paym
         {errorMessage && (
           <div className="flex items-start gap-2.5 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <div className="flex-1">{errorMessage}</div>
+            <div className="flex-1 whitespace-pre-line">{errorMessage}</div>
           </div>
         )}
 

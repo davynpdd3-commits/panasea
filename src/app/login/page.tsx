@@ -2,9 +2,7 @@
 
 import { Suspense, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Eye, EyeOff, Mail, Lock, AlertCircle, Loader2 } from "lucide-react";
-import { Brand } from "@/components/layout/Brand";
-import { MotionCard } from "@/components/ui/motion-card";
+import { Eye, EyeOff, Coffee, Mail, Lock, AlertCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ApiBody } from "@/types/api";
@@ -148,12 +146,28 @@ function LoginForm() {
   }
 
   return (
-    <MotionCard className="login-card">
-        <div className="mb-8 flex items-center gap-3">
-          <Brand className="h-12 w-12 text-white" />
-          <span className="font-display text-2xl tracking-tight">Panasea Coffee</span>
+    <div className="w-full max-w-[420px] relative z-10">
+      <div className="rounded-2xl border border-border bg-surface p-6 sm:p-8 shadow-elevated transition-all">
+        {/* Brand Header */}
+        <div className="mb-6 text-center">
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-coffee-50 border border-coffee-200/60 text-coffee-600 shadow-subtle">
+            <Coffee className="h-7 w-7" strokeWidth={1.75} />
+          </div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+            PANASEA
+          </h1>
+          <p className="mt-1 text-xs text-ink-muted sm:text-sm">
+            Sistem Kasir &amp; Manajemen Kafe Terpadu
+          </p>
+          <div className="mt-4 flex items-center justify-center gap-2">
+            <span className="h-px w-8 bg-border" />
+            <span className="text-[11px] font-medium uppercase tracking-wider text-ink-subtle">
+              Masuk ke Akun
+            </span>
+            <span className="h-px w-8 bg-border" />
+          </div>
         </div>
-        <h1 className="mb-6 text-sm text-ink-muted">Masuk ke akun kedai</h1>
+
         {/* Global Error Alert */}
         {formError && (
           <div
@@ -186,7 +200,7 @@ function LoginForm() {
           />
 
           <Input
-            label="Kata sandi"
+            label="Password"
             type={showPassword ? "text" : "password"}
             autoComplete="current-password"
             placeholder="Masukkan kata sandi"
@@ -226,7 +240,7 @@ function LoginForm() {
             {submitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2.5} />
-                <span>Memeriksa akun…</span>
+                <span>Memeriksa Kredensial...</span>
               </>
             ) : (
               "Masuk"
@@ -234,14 +248,44 @@ function LoginForm() {
           </Button>
         </form>
 
-    </MotionCard>
+        {/* Security & Version Note */}
+        <div className="mt-6 text-center text-xs text-ink-subtle">
+          <p>PANASEA POS</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LoginLoadingFallback() {
+  return (
+    <div className="w-full max-w-[420px] rounded-2xl border border-border bg-surface p-8 shadow-elevated text-center">
+      <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-coffee-50 border border-coffee-200/60 text-coffee-600">
+        <Coffee className="h-7 w-7" strokeWidth={1.75} />
+      </div>
+      <h1 className="font-display text-2xl font-bold tracking-tight text-ink">PANASEA</h1>
+      <p className="mt-2 text-sm text-ink-muted">Memuat halaman masuk...</p>
+      <div className="mt-6 flex justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-coffee-600" />
+      </div>
+    </div>
   );
 }
 
 export default function LoginPage() {
   return (
-    <main className="login-scene">
-      <Suspense fallback={<Loader2 aria-label="Memuat" className="animate-spin text-white" />}>
+    <main className="relative flex min-h-screen w-full flex-col items-center justify-center overflow-hidden bg-cream px-4 py-8 sm:px-6">
+      {/* Decorative ambient coffee background accents */}
+      <div
+        className="pointer-events-none absolute -left-20 -top-20 h-72 w-72 rounded-full bg-coffee-100/50 blur-3xl sm:h-96 sm:w-96"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute -bottom-20 -right-20 h-72 w-72 rounded-full bg-caramel-400/20 blur-3xl sm:h-96 sm:w-96"
+        aria-hidden="true"
+      />
+
+      <Suspense fallback={<LoginLoadingFallback />}>
         <LoginForm />
       </Suspense>
     </main>

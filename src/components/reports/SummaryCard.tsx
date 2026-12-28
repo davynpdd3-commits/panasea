@@ -1,22 +1,27 @@
-import type { ReactNode } from "react";
-import { MotionCard } from "@/components/ui/motion-card";
+import React from 'react';
 
 interface SummaryCardProps {
   title: string;
   value: string;
   subtitle?: string;
-  icon?: ReactNode;
+  icon?: React.ReactNode;
 }
 
 export default function SummaryCard({ title, value, subtitle, icon }: SummaryCardProps) {
   return (
-    <MotionCard className="rounded-lg border bg-surface p-4 hover:border-coffee-200">
-      <div className="flex items-center justify-between gap-2 text-sm font-medium">
-        <span>{title}</span>
-        <span className="text-coffee-600">{icon}</span>
+    <div className="bg-surface rounded-xl border border-border p-5 shadow-subtle hover:border-coffee-200 transition-all">
+      <div className="flex items-start justify-between">
+        <div className="space-y-1">
+          <p className="text-xs font-semibold text-ink-muted uppercase tracking-wider">{title}</p>
+          <p className="text-2xl font-display font-bold text-ink tracking-tight mt-1">{value}</p>
+          {subtitle && <p className="text-xs text-ink-subtle mt-0.5">{subtitle}</p>}
+        </div>
+        {icon && (
+          <div className="p-2.5 rounded-lg bg-coffee-50 text-coffee-700 shrink-0">
+            {icon}
+          </div>
+        )}
       </div>
-      <p className="my-2 break-words text-xl font-semibold tabular-nums tracking-tight">{value}</p>
-      {subtitle && <p className="text-xs text-ink-muted">{subtitle}</p>}
-    </MotionCard>
+    </div>
   );
 }

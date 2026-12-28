@@ -1,22 +1,34 @@
 import type { Metadata } from "next";
-import "@fontsource-variable/dm-sans";
-import "@fontsource-variable/fraunces";
-import "lenis/dist/lenis.css";
+import { Fraunces, IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
-import "./workspace.css";
+
+const fontDisplay = Fraunces({
+  subsets: ["latin"],
+  weight: ["500", "600"],
+  variable: "--font-display",
+  display: "swap",
+});
+
+const fontSans = IBM_Plex_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-sans",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: "Panasea Coffee",
-  description: "Kasir dan pengelolaan Kedai Kopi Panasea.",
+  title: "PANASEA",
+  description: "Sistem kasir dan manajemen internal PANASEA.",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
-    <html lang="id" suppressHydrationWarning>
-      <body className="font-sans">
-        <script dangerouslySetInnerHTML={{ __html: 'try{if(localStorage.getItem("panasea.theme")==="dark")document.documentElement.classList.add("dark")}catch{}' }} />
-        {children}
-      </body>
+    <html lang="id" className={`${fontDisplay.variable} ${fontSans.variable}`}>
+      <body className="font-sans">{children}</body>
     </html>
   );
 }

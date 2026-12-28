@@ -3,79 +3,51 @@
 @tailwind utilities;
 
 :root {
-  --font-sans: "DM Sans Variable";
-  --font-display: "Fraunces Variable";
-  --cream: 246 244 239;
-  --surface: 255 254 250;
-  --sunken: 236 233 225;
-  --ink: 39 37 31;
-  --muted: 97 95 86;
-  --subtle: 112 109 98;
-  --line: 228 225 216;
-  --strong: 204 199 187;
-  --coffee-50: 246 235 226;
-  --coffee-100: 245 222 205;
-  --coffee-200: 230 196 170;
-  --coffee-300: 216 156 121;
-  --coffee-400: 198 128 89;
-  --coffee-500: 188 95 55;
-  --coffee-600: 164 69 36;
-  --coffee-700: 135 59 32;
-  --coffee-800: 101 50 29;
-  --coffee-900: 40 28 21;
-  --success: 50 96 71;
-  --success-bg: 229 240 232;
-  --danger: 162 56 39;
-  --danger-bg: 251 230 223;
-  --warning: 137 84 35;
-  --warning-bg: 249 237 213;
-  --info: 62 97 122;
-  --info-bg: 227 237 244;
+  /* Terracotta palette */
+  --color-primary: #B65F4A; /* Primary Terracotta */
+  --color-primary-dark: #7A3F32; /* Dark Terracotta */
+  --color-primary-deep: #593027; /* Deep */
+  --color-primary-light: #E8B8A8; /* Light Terracotta */
+  --color-primary-very-light: #F5E8E2; /* Very Light */
+  --color-background: #FAF6F1; /* Warm Background */
+  --color-surface: #FFFDFC; /* Surface */
+  --color-border: #E5D5CC; /* Border */
+  --color-text: #2C1D12; /* Ink (primary text) */
+  --color-text-muted: #6B5D4F; /* Ink muted */
 }
-:root.dark {
-  color-scheme: dark;
-  --cream: 30 30 27;
-  --surface: 41 41 37;
-  --sunken: 23 23 21;
-  --ink: 249 245 236;
-  --muted: 210 202 188;
-  --subtle: 185 180 169;
-  --line: 67 67 60;
-  --strong: 104 100 91;
-  --coffee-50: 65 48 38;
-  --coffee-100: 81 55 37;
-  --coffee-200: 115 81 59;
-  --coffee-300: 146 98 71;
-  --coffee-400: 199 132 95;
-  --coffee-500: 228 147 100;
-  --coffee-600: 243 151 101;
-  --coffee-700: 255 176 132;
-  --coffee-800: 249 204 178;
-  --coffee-900: 249 237 226;
-  --success: 162 215 175;
-  --success-bg: 34 61 50;
-  --danger: 255 170 147;
-  --danger-bg: 81 41 32;
-  --warning: 235 186 124;
-  --warning-bg: 72 54 31;
-  --info: 171 204 232;
-  --info-bg: 37 56 70;
-}
+
+/* Apply Terracotta variables to base styles */
 @layer base {
-  * { @apply border-border; }
-  html { -webkit-text-size-adjust: 100%; }
-  body { @apply bg-cream text-ink antialiased; }
-  :focus-visible { outline: 2px solid #d47545; outline-offset: 3px; }
-  button, a { touch-action: manipulation; }
-  button:disabled { cursor: not-allowed; }
-  h1, h2, h3 { text-wrap: pretty; }
-  ::selection { background: #f6c7a3; color: #332014; }
+  body {
+    @apply bg-[var(--color-background)] text-[var(--color-text)];
+  }
 }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
-}
-@media (max-width: 767px) {
-  input:not([type=checkbox]), textarea, select { font-size: 16px; }
+
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-[var(--color-background)] text-[var(--color-text)] antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Respect reduced-motion preferences instead of forcing animation everywhere. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }
 
 @media print {
@@ -108,3 +80,10 @@
 }
 
 
+@layer utilities {
+  .text-ink-subtle { color: #746554; }
+  .placeholder\:text-ink-subtle::placeholder { color: #746554; }
+}
+@media (max-width: 767px) {
+  input, textarea, select { font-size: 16px; }
+}

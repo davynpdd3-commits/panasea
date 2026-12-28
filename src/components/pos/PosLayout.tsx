@@ -52,7 +52,7 @@ function Workspace(props: Pick<PosLayoutProps, "initialHeldOrders" | "storeSetti
         <div className={`min-w-0 flex-1 border-r lg:block ${showCart ? "hidden" : "block"}`}>
           <PosCatalog />
         </div>
-        <div className={`w-full shrink-0 overflow-y-auto bg-surface lg:block lg:w-[340px] xl:w-[380px] ${showCart ? "block" : "hidden"}`}>
+        <div className={`w-full shrink-0 overflow-y-auto bg-surface lg:block lg:w-[380px] xl:w-[420px] ${showCart ? "block" : "hidden"}`}>
           <PosCart {...props} />
         </div>
       </div>

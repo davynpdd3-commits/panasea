@@ -1,89 +1,45 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { usePathname } from "next/navigation";
-import { MotionConfig } from "motion/react";
-import Lenis from "lenis";
+import { useState, type ReactNode } from "react";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
+import { cn } from "@/lib/utils";
 import type { SessionUser } from "@/types";
 
-export function AppShell({ children, user }: { children: ReactNode; user: SessionUser }) {
-  const pathname = usePathname();
-  const pos = pathname === "/pos";
-  const [mini, setMini] = useState(false);
-  const [mobileMini, setMobileMini] = useState(false);
-  const [dark, setDark] = useState(false);
-  const drawer = useRef<HTMLDialogElement>(null);
+interface AppShellProps {
+  children: ReactNode;
+  user: SessionUser;
+}
 
-  useEffect(() => {
-    setDark(document.documentElement.classList.contains("dark"));
-    try {
-      const value = localStorage.getItem("panasea.nav");
-      setMini(value ? value === "mini" : window.innerWidth < 1060);
-    } catch {}
-  }, []);
+export function AppShell({ children, user }: AppShellProps) {
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  useEffect(() => {
-    drawer.current?.close();
-    if (pos) return;
-    const media = matchMedia("(prefers-reduced-motion: no-preference) and (pointer: fine)");
-    let scroll: Lenis | undefined;
-    const update = () => {
-      scroll?.destroy();
-      scroll = media.matches ? new Lenis({
-        autoRaf: true, lerp: .14, allowNestedScroll: true,
-        prevent: el => el.hasAttribute("data-lenis-prevent") || el.getAttribute("role") === "dialog",
-      }) : undefined;
-    };
-    update();
-    media.addEventListener("change", update);
-    return () => { media.removeEventListener("change", update); scroll?.destroy(); };
-  }, [pathname, pos]);
-
-  useEffect(() => {
-    const desktop = matchMedia("(min-width: 768px)");
-    const close = () => drawer.current?.close();
-    function shortcut(e: KeyboardEvent) {
-      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "k" || document.querySelector('[role="dialog"]')) return;
-      e.preventDefault();
-      if (desktop.matches) setMini(false);
-      else { setMobileMini(false); if (!drawer.current?.open) drawer.current?.showModal(); }
-      requestAnimationFrame(() => document.querySelector<HTMLInputElement>(
-        desktop.matches ? ".rail-desktop input" : ".nav-drawer input"
-      )?.focus());
-    }
-    desktop.addEventListener("change", close);
-    window.addEventListener("keydown", shortcut);
-    return () => { desktop.removeEventListener("change", close); window.removeEventListener("keydown", shortcut); };
-  }, []);
-
-  function toggle() {
-    setMini(!mini);
-    try { localStorage.setItem("panasea.nav", mini ? "wide" : "mini"); } catch {}
-  }
-  function changeTheme() {
-    document.documentElement.classList.toggle("dark", !dark);
-    setDark(!dark);
-    try { localStorage.setItem("panasea.theme", dark ? "light" : "dark"); } catch {}
-  }
-  const common = { user, dark, changeTheme };
-  const closeDrawer = () => drawer.current?.close();
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="workspace">
-        <div className="rail-desktop" data-mini={mini}>
-          <Sidebar {...common} mini={mini} onToggle={toggle} />
+    <div className="flex min-h-screen bg-cream">
+      {/* Desktop sidebar */}
+      <Sidebar className="sticky top-0 hidden h-dvh w-52 shrink-0 md:flex xl:w-60" permissions={user.permissions} />
+
+      {/* Mobile sidebar drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-40 md:hidden">
+          <button
+            type="button"
+            aria-label="Tutup menu navigasi"
+            className="absolute inset-0 bg-coffee-900/40"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <Sidebar
+            className={cn("absolute inset-y-0 left-0 w-64")}
+            onNavigate={() => setMobileNavOpen(false)}
+            permissions={user.permissions}
+          />
         </div>
-        <dialog className="nav-drawer" data-mini={mobileMini} aria-label="Menu Panasea" ref={drawer}
-          onClick={e => { if (e.target === drawer.current) closeDrawer(); }}>
-          <Sidebar {...common} mini={mobileMini} onToggle={() => setMobileMini(!mobileMini)} onNavigate={closeDrawer} />
-        </dialog>
-        <div className="workspace-sheet">
-          <Topbar onMenuClick={() => { setMobileMini(false); drawer.current?.showModal(); }} user={user} />
-          <main className={pos ? "pos-page" : "page-body"}>{children}</main>
-        </div>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Topbar onMenuClick={() => setMobileNavOpen(true)} user={user} />
+        <main className="flex-1 px-4 py-6 md:px-8 md:py-8">{children}</main>
       </div>
-    </MotionConfig>
+    </div>
   );
 }
