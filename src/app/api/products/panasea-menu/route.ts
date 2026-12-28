@@ -26,10 +26,11 @@ export const POST = apiHandler(async () => {
         where: { name: group.category }, update: { isActive: true }, create: { name: group.category },
       });
       for (const [name, price] of group.items) {
-        const matches = products.filter(p => key(p.name) === key(name));
+        const matches = products.filter(p => key(p.name) === key(name) ||
+          (name === "One Peach Americano" && key(p.name) === "one piece americano"));
         if (matches.length > 1) duplicates.push(name);
         // Prefer an exact existing offer. Keep product IDs, recipes and order history.
-        const current = matches.find(p => p.isActive && (p.price === price ||
+        const current = (name === "One Peach Americano" ? matches.find(p => key(p.name) === key(name)) : undefined) ?? matches.find(p => p.isActive && (p.price === price ||
           p.variants.some(v => v.price === price))) ?? matches[0];
         if (!current) {
           await tx.product.create({ data: { name, categoryId: category.id, price: price ?? 0, isActive: price !== null } });
@@ -45,10 +46,11 @@ export const POST = apiHandler(async () => {
           continue;
         }
         const addOption = current.variants.length > 0 && !current.variants.some(v => v.price === price);
-        if (current.price === price && current.isActive && current.categoryId === category.id && !addOption) continue;
+        const rename = name === "One Peach Americano" && current.name !== name;
+        if (!rename && current.price === price && current.isActive && current.categoryId === category.id && !addOption) continue;
         await tx.product.update({
           where: { id: current.id },
-          data: { categoryId: category.id, price, isActive: true,
+          data: { ...(rename ? { name } : {}), categoryId: category.id, price, isActive: true,
             variants: addOption ? { create: { name: "Menu Panasea", price } } : undefined },
         });
         updated++;

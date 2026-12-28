@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { NotFoundError, ValidationError } from "@/lib/errors";
+import { AppError, NotFoundError, ValidationError } from "@/lib/errors";
 import { ADJUSTMENT_REASONS, type AdjustStockInput } from "@/lib/validation/inventory";
 import type { Prisma } from "@prisma/client";
 
@@ -49,12 +49,10 @@ export async function recordMovementInTx(
   if (!ingredient) throw new NotFoundError("Bahan baku");
 
   const delta = INCREASING_TYPES.has(input.type) ? input.quantity : -input.quantity;
-  const nextStock = ingredient.currentStock + delta;
+  const nextStock = balance(ingredient.currentStock, delta);
 
   if (nextStock < 0) {
-    throw new ValidationError(
-      `Stok tidak cukup. Sisa stok ${ingredient.currentStock} ${ingredient.unit.symbol}, tidak bisa dikurangi ${input.quantity} ${ingredient.unit.symbol}.`
-    );
+    throw insufficient([shortage(ingredient, input.quantity)]);
   }
 
   const movement = await tx.inventoryMovement.create({
@@ -129,68 +127,74 @@ export async function countLowStock() {
 
 interface OrderItemForDeduction {
   productId: string;
-  variantId: string | null;
+  variantId?: string | null;
   quantity: number;
 }
 
-/**
- * Deducts ingredient stock for every item in an order, using the recipe
- * system: OrderItem → Product → Recipe → RecipeItem → Ingredient.
- *
- * Must be called inside a Prisma interactive transaction so that if any
- * ingredient is out of stock, the entire payment + completion + deduction
- * rolls back atomically.
- *
- * Items whose product has no recipe are silently skipped (not every product
- * needs recipes — e.g. packaged goods sold as-is).
- */
+type Stock = { name: string; currentStock: number; unit: { symbol: string } };
+
+// Avoid a phantom shortage from floating point subtraction, e.g. 0.3 - 0.1 - 0.2.
+function balance(stock: number, delta: number) {
+  const result = stock + delta;
+  return Math.abs(result) <= Number.EPSILON * Math.max(Math.abs(stock), Math.abs(delta)) * 8 ? 0 : result;
+}
+
+function shortage(ingredient: Stock, needed: number) {
+  const qty = (n: number) => n.toLocaleString("id-ID", { maximumSignificantDigits: 12 }) + " " + ingredient.unit.symbol;
+  return ingredient.name + " kurang " + qty(needed - ingredient.currentStock) +
+    ". Perlu " + qty(needed) + ", tersedia " + qty(ingredient.currentStock) + ".";
+}
+
+function insufficient(messages: string[]) {
+  return new AppError(messages.join("\n"), { statusCode: 422, code: "INSUFFICIENT_STOCK" });
+}
+
+// Use the same variant fallback and totals at checkout and when recording the sale.
+// A preflight is not a reservation. recordMovementInTx locks and rechecks before writing.
+export async function checkOrderStock(tx: Prisma.TransactionClient, items: OrderItemForDeduction[]) {
+  const recipes = await tx.recipe.findMany({
+    where: { isActive: true, productId: { in: [...new Set(items.map(i => i.productId))] } },
+    select: { productId: true, variantId: true, items: {
+      select: { quantity: true, ingredient: { select: {
+        id: true, name: true, currentStock: true, unit: { select: { symbol: true } },
+      } } },
+    } },
+    orderBy: { createdAt: "asc" },
+  });
+  const totals = new Map<string, { ingredient: Stock; quantity: number }>();
+  for (const item of items) {
+    const variants = recipes.filter(r => r.productId === item.productId);
+    const recipe = variants.find(r => r.variantId === item.variantId) ?? variants.find(r => !r.variantId);
+    for (const { ingredient, quantity } of recipe?.items ?? []) {
+      const previous = totals.get(ingredient.id)?.quantity ?? 0;
+      totals.set(ingredient.id, { ingredient, quantity: previous + quantity * item.quantity });
+    }
+  }
+  const missing: string[] = [];
+  for (const { ingredient, quantity } of totals.values()) {
+    if (balance(ingredient.currentStock, -quantity) < 0) missing.push(shortage(ingredient, quantity));
+  }
+  if (missing.length) throw insufficient(missing);
+  return totals;
+}
+
 export async function deductInventoryForOrderInTx(
   tx: Prisma.TransactionClient,
   orderId: string,
   items: OrderItemForDeduction[],
   cashierId: string
 ) {
-  for (const item of items) {
-    // Try variant-specific recipe first, then fall back to base product recipe
-    let recipe = item.variantId
-      ? await tx.recipe.findUnique({
-          where: {
-            productId_variantId: {
-              productId: item.productId,
-              variantId: item.variantId,
-            },
-          },
-          include: { items: { include: { ingredient: { include: { unit: true } } } } },
-        })
-      : null;
-
-    if (!recipe?.isActive) {
-      // Fall back to base product recipe (variantId = null)
-      recipe = await tx.recipe.findFirst({
-        where: {
-          productId: item.productId,
-          variantId: null,
-          isActive: true,
-        },
-        include: { items: { include: { ingredient: { include: { unit: true } } } } },
-      });
-    }
-
-    // No recipe for this product — skip (e.g. packaged goods)
-    if (!recipe || !recipe.isActive) continue;
-
-    for (const recipeItem of recipe.items) {
-      const deductQty = recipeItem.quantity * item.quantity;
-
-      await recordMovementInTx(tx, {
-        ingredientId: recipeItem.ingredientId,
-        type: "STOCK_OUT",
-        quantity: deductQty,
-        referenceType: "SALE",
-        referenceId: orderId,
-        note: `Penjualan pesanan`,
-        createdById: cashierId,
-      });
-    }
+  const totals = await checkOrderStock(tx, items);
+  // Orders sharing multiple ingredients acquire locks in the same order.
+  for (const ingredientId of [...totals.keys()].sort()) {
+    await recordMovementInTx(tx, {
+      ingredientId,
+      type: "STOCK_OUT",
+      quantity: totals.get(ingredientId)!.quantity,
+      referenceType: "SALE",
+      referenceId: orderId,
+      note: "Penjualan pesanan",
+      createdById: cashierId,
+    });
   }
 }

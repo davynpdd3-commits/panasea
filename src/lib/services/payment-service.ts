@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { ValidationError, ConflictError, NotFoundError } from "@/lib/errors";
-import { deductInventoryForOrderInTx } from "@/lib/services/inventory-service";
+import { checkOrderStock, deductInventoryForOrderInTx } from "@/lib/services/inventory-service";
 import { addCustomerPointsInTx } from "@/lib/services/customer-service";
 
 // ─── Types ──────────────────────────────────────
@@ -183,6 +183,7 @@ export async function initiateQrisPayment(input: QrisPaymentInput) {
   const { subtotal, discount, grandTotal, tax, serviceCharge } = recalculateOrderTotal(order);
 
   return db.$transaction(async tx => {
+    await checkOrderStock(tx, order.items);
     const claimed = await tx.order.updateMany({
       where: { id: order.id, updatedAt: order.updatedAt, status: order.status },
       data: { status: "OPEN", subtotal, discount, tax, serviceCharge, grandTotal },

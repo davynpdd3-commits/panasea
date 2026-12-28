@@ -3,7 +3,7 @@ export const menu = [
   { category: "Coffee", items: [
     ["Espresso", 8000],
     ["Americano", 15000],
-    ["One Piece Americano", 23000],
+    ["One Peach Americano", 23000],
     ["Magic Apple Americano", 21000],
     ["Panasea Coffee", 20000],
     ["Creamy Aren Latte", 24000],

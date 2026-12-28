@@ -21,7 +21,7 @@ import { usePos } from "./PosContext";
 import { formatRupiah } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
-import { apiRequest } from "@/lib/api-client";
+import { apiRequest, ApiClientError } from "@/lib/api-client";
 import { Modal } from "@/components/ui/modal";
 import { DiscountModal } from "./DiscountModal";
 import { PaymentModal } from "./PaymentModal";
@@ -62,6 +62,7 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
   const { showToast } = useToast();
   const [heldOrders, setHeldOrders] = useState<any[]>(initialHeldOrders);
   const [activeShift, setActiveShift] = useState<any | null>(initialActiveShift || null);
+  const [shortage, setShortage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Modals state
@@ -152,7 +153,8 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
       setCurrentOrderForPayment(createdOrder);
       setShowPaymentModal(true);
     } catch (e: any) {
-      showToast(e.message || "Gagal menyiapkan transaksi pembayaran.", "error");
+      if (e instanceof ApiClientError && e.code === "INSUFFICIENT_STOCK") setShortage(e.message);
+      else showToast(e.message || "Gagal menyiapkan transaksi pembayaran.", "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -599,6 +601,13 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
 
       {/* MODALS */}
 
+      <Modal open={Boolean(shortage)} title="Stok belum cukup" onClose={() => setShortage("")}>
+        <p className="whitespace-pre-line rounded-lg bg-danger-bg p-3 text-sm font-medium text-danger" role="alert">{shortage}</p>
+        <p className="my-4 text-sm text-ink-muted">
+          Pesanan masih di keranjang. Kurangi jumlahnya atau simpan dulu agar stok fisik dan takaran resep bisa diperiksa.
+        </p>
+        <Button className="w-full" onClick={() => setShortage("")}>Kembali ke keranjang</Button>
+      </Modal>
       {/* Discount Modal */}
       {showDiscountModal && (
         <DiscountModal onClose={() => setShowDiscountModal(false)} />

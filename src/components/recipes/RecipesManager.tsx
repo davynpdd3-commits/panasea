@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { RecipeNotebook } from "./RecipeNotebook";
+import type { RecipeNote } from "@/lib/validation/notebook";
 import Link from "next/link";
 import { Plus, Trash2, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -74,6 +76,7 @@ interface Recipe {
 }
 
 interface ItemRow {
+  source?: RecipeNote["items"][number];
   ingredientId: string;
   quantity: string;
 }
@@ -132,7 +135,11 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch, page]);
 
-  async function openCreateModal() {
+  const [source, setSource] = useState<RecipeNote | null>(null);
+  async function openCreateModal(note?: RecipeNote) {
+    setSource(note ?? null);
+    setProducts([]);
+    setAllIngredients([]);
     setFormError(null);
     setSelectedProductId("");
     setSelectedVariantId("");
@@ -148,6 +155,20 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
       setProducts(prodRes.items);
       setAllIngredients(ingRes.items);
 
+      if (note) {
+        const target = (note.product ?? note.name).toLowerCase();
+        const matches = prodRes.items.filter(p => p.name.toLowerCase() === target ||
+          (target === "one peach americano" && p.name.toLowerCase() === "one piece americano"));
+        const match = matches.length === 1 ? matches[0] : null;
+        if (match) await handleProductChange(match.id, prodRes.items, []);
+        setRecipeName("Resep " + note.name);
+        setItemRows(note.items.map(line => {
+          const exact = ingRes.items.find(i => i.name.toLowerCase() === line.name.toLowerCase() &&
+            i.unit.symbol.toLowerCase() === line.unit.toLowerCase());
+          return { source: line, ingredientId: exact?.id ?? "", quantity: exact && line.qty ? String(line.qty) : "" };
+        }));
+        return;
+      }
       if (prodRes.items.length > 0 && prodRes.items[0]) {
         const firstProduct = prodRes.items[0];
         setSelectedProductId(firstProduct.id);
@@ -165,6 +186,7 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
   ) {
     setSelectedProductId(prodId);
     setSelectedVariantId("");
+    if (!prodId) return;
     const prod = prodList.find((p) => p.id === prodId);
 
     // Fetch full product details with variants if needed
@@ -179,7 +201,7 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
       setRecipeName(prod ? `Resep ${prod.name}` : "");
     }
 
-    if (itemRows.length === 0 && ingList.length > 0 && ingList[0]) {
+    if ((!itemRows.length || !modalOpen) && ingList.length > 0 && ingList[0]) {
       setItemRows([{ ingredientId: ingList[0].id, quantity: "1" }]);
     }
   }
@@ -203,9 +225,15 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
   }
 
   function updateItemRow(index: number, field: keyof ItemRow, value: string) {
-    setItemRows(
-      itemRows.map((row, i) => (i === index ? { ...row, [field]: value } : row))
-    );
+    setItemRows(itemRows.map((row, i) => {
+      if (i !== index) return row;
+      if (field === "ingredientId" && row.source) {
+        const unit = allIngredients.find(ing => ing.id === value)?.unit.symbol.toLowerCase();
+        const same = unit === row.source.unit.toLowerCase();
+        return { ...row, ingredientId: value, quantity: same && row.source.qty ? String(row.source.qty) : "" };
+      }
+      return { ...row, [field]: value };
+    }));
   }
 
   // Calculate live preview HPP
@@ -235,6 +263,10 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
       return;
     }
 
+    if (itemRows.some(r => !r.ingredientId) || new Set(itemRows.map(r => r.ingredientId)).size !== itemRows.length) {
+      setFormError("Pilih bahan inventori yang berbeda untuk tiap baris.");
+      return;
+    }
     for (const row of itemRows) {
       const q = parseFloat(row.quantity);
       if (isNaN(q) || q <= 0) {
@@ -251,6 +283,7 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
           productId: selectedProductId,
           variantId: selectedVariantId || null,
           name: recipeName.trim(),
+          isActive: !source,
           items: itemRows.map((r) => ({
             ingredientId: r.ingredientId,
             quantity: parseFloat(r.quantity),
@@ -258,7 +291,7 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
         }),
       });
 
-      showToast("Resep berhasil dibuat.");
+      showToast(source ? "Resep disimpan nonaktif. Periksa takaran sebelum mengaktifkan." : "Resep berhasil dibuat.");
       setModalOpen(false);
       loadRecipes();
     } catch (err) {
@@ -271,6 +304,8 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
 
   return (
     <div>
+      <RecipeNotebook canManage={canManage} onCopy={openCreateModal} />
+      <h2 className="mb-3 text-lg font-semibold">Resep produk</h2>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap gap-3">
           <Input
@@ -281,7 +316,7 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
           />
         </div>
         {canManage && (
-          <Button onClick={openCreateModal}>
+          <Button onClick={() => openCreateModal()}>
             <Plus className="h-4 w-4" strokeWidth={2} /> Tambah Resep
           </Button>
         )}
@@ -297,7 +332,7 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
           description="Tambahkan resep untuk memetakan bahan baku produk dan menghitung HPP otomatis."
           action={
             canManage ? (
-              <Button size="sm" onClick={openCreateModal}>
+              <Button size="sm" onClick={() => openCreateModal()}>
                 <Plus className="h-4 w-4" strokeWidth={2} /> Tambah Resep
               </Button>
             ) : undefined
@@ -365,6 +400,11 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Tambah Resep Produk" widthClassName="max-w-2xl">
         <div className="flex flex-col gap-4">
+          {source && <div className="rounded bg-cream p-3 text-sm">
+            <b>{source.name}</b> · Disimpan nonaktif. Periksa satuan tiap bahan sebelum mengaktifkan.
+            {source.notes && <p>{source.notes}</p>}
+            <p>Jika satuan berbeda, isi takaran sesuai satuan inventori. Tambah bahan yang belum tersedia lewat Inventori.</p>
+          </div>}
           {formError && (
             <div className="rounded bg-danger-50 p-3 text-sm text-danger border border-danger-200">
               {formError}
@@ -378,6 +418,7 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
               onChange={(e) => handleProductChange(e.target.value)}
               disabled={submitting}
             >
+              <option value="">Pilih produk</option>
               {products.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} (Rp {p.price.toLocaleString("id-ID")})
@@ -419,7 +460,7 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
           <div className="border-t border-border pt-4">
             <div className="mb-2 flex items-center justify-between">
               <label className="text-sm font-medium text-ink">Bahan Baku & Takaran Per Porsi</label>
-              <Button type="button" variant="secondary" size="sm" onClick={addItemRow} disabled={submitting}>
+              <Button type="button" variant="secondary" size="sm" className="min-h-10 shrink-0" onClick={addItemRow} disabled={submitting}>
                 <Plus className="h-3.5 w-3.5" /> Tambah Bahan
               </Button>
             </div>
@@ -439,13 +480,15 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
                       key={idx}
                       className="flex flex-wrap items-end gap-2 rounded border border-border bg-surface-muted/20 p-2.5"
                     >
-                      <div className="min-w-[180px] flex-1">
-                        <label className="mb-1 block text-xs text-ink-subtle">Bahan Baku</label>
+                      <div className="min-w-[min(100%,180px)] flex-1 [&_select]:w-full">
+                        <label className="mb-1 block text-xs text-ink-subtle">{row.source ? row.source.name + " · " +
+                          (row.source.qty == null ? "Belum diisi" : row.source.qty + " " + row.source.unit) : "Bahan Baku"}</label>
                         <Select
                           value={row.ingredientId}
                           onChange={(e) => updateItemRow(idx, "ingredientId", e.target.value)}
                           disabled={submitting}
                         >
+                          <option value="">Pilih bahan</option>
                           {allIngredients.map((ing) => (
                             <option key={ing.id} value={ing.id}>
                               {ing.name} ({ing.unit.symbol})
@@ -527,7 +570,7 @@ export function RecipesManager({ canManage }: { canManage: boolean }) {
             Batal
           </Button>
           <Button size="sm" onClick={handleCreateSubmit} disabled={submitting}>
-            {submitting ? "Menyimpan..." : "Simpan Resep"}
+            {submitting ? "Menyimpan..." : source ? "Simpan nonaktif" : "Simpan Resep"}
           </Button>
         </div>
       </Modal>

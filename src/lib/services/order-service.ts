@@ -2,7 +2,7 @@ import { businessDay, dayStart } from "@/lib/business-day";
 import { db } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { ConflictError, NotFoundError } from "@/lib/errors";
-import { recordMovementInTx } from "@/lib/services/inventory-service";
+import { checkOrderStock, recordMovementInTx } from "@/lib/services/inventory-service";
 import { addCustomerPointsInTx } from "@/lib/services/customer-service";
 
 // DRAFT, HELD, OPEN, CANCELLED, COMPLETED
@@ -166,6 +166,7 @@ export async function createOrder(input: CreateOrderInput) {
       },
   } as const;
   return db.$transaction(async tx => {
+    if (input.status === "OPEN") await checkOrderStock(tx, processedItems);
     if (input.existingOrderId) {
       const id = input.existingOrderId;
       const claimed = await tx.order.updateMany({

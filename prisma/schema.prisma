@@ -496,3 +496,10 @@ model CustomerPoint {
   @@index([orderId])
 }
 
+
+// Private reference notes. A note never acts as an inventory deduction rule.
+model RecipeNote {
+  key       String   @id
+  entry     Json
+  createdAt DateTime @default(now())
+}
