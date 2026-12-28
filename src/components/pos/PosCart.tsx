@@ -1,3 +1,4 @@
+import { simulate, resetDemo } from "@/lib/demo-sales";
 import { useState } from "react";
 import {
   Trash2,
@@ -60,6 +61,23 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
   } = usePos();
 
   const { showToast } = useToast();
+  const [trial, setTrial] = useState<ReturnType<typeof simulate> | null>(null);
+  function testCart(save = false) {
+    if (!cart.length || heldOrderId || isSubmitting) return;
+    try {
+      const rows = simulate(cart.map(item => ({
+        productId: item.productId, name: getProduct(item.productId)?.name ?? "Produk",
+        quantitySold: item.quantity, revenue: getItemPrice(item).linePrice * item.quantity,
+      })), save);
+      if (!save) return setTrial(rows);
+      clearCart();
+      setTrial(null);
+      showToast("Tes berhasil. Lihat Laporan → Data dummy.", "success");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Penyimpanan browser tidak tersedia.", "error");
+    }
+  }
+
   const [heldOrders, setHeldOrders] = useState<any[]>(initialHeldOrders);
   const [activeShift, setActiveShift] = useState<any | null>(initialActiveShift || null);
   const [shortage, setShortage] = useState("");
@@ -569,6 +587,10 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
           </div>
         </div>
 
+        {!heldOrderId && cart.length > 0 && (
+          <button type="button" className="w-full py-2 text-sm font-semibold text-coffee-700 underline underline-offset-4"
+            disabled={isSubmitting} onClick={() => testCart()}>Tes dengan stok dummy</button>
+        )}
         {/* Action Buttons */}
         <div className="grid grid-cols-3 gap-2 pt-1">
           <Button
@@ -598,6 +620,22 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
           </Button>
         </div>
       </div>
+
+      <Modal open={!!trial} title="Tes stok dummy" onClose={() => setTrial(null)}>
+        <p className="mb-4 text-sm">100 porsi per produk di browser ini. Simulasi mengosongkan keranjang tanpa mencatat pembayaran atau mengurangi stok kedai.</p>
+        {trial?.map(row => <div key={row.productId} className="flex justify-between gap-3 border-b py-3 text-sm">
+          <span>{row.name} × {row.quantitySold}</span>
+          <strong className="shrink-0">{row.left} → {row.left >= row.quantitySold ? row.left - row.quantitySold : "Kurang"}</strong>
+        </div>)}
+        <p className="my-4 text-sm">Nilai produk sebelum diskon · {formatRupiah(cartSubtotal)}</p>
+        <Button className="w-full" disabled={trial?.some(row => row.left < row.quantitySold)} onClick={() => testCart(true)}>Selesaikan simulasi</Button>
+        <button type="button" className="mt-3 w-full py-2 text-sm underline" onClick={() => {
+          if (window.confirm("Hapus seluruh penjualan dummy dan isi ulang stok tes?")) {
+            resetDemo();
+            testCart();
+          }
+        }}>Reset stok dan laporan dummy</button>
+      </Modal>
 
       {/* MODALS */}
 

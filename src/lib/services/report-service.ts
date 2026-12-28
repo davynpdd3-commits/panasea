@@ -70,27 +70,24 @@ export async function getTopProducts(params: { from?: string; to?: string; limit
     by: ['productId'],
     where: { orderId: { in: orderIds } },
     _sum: { quantity: true, lineTotal: true },
-    orderBy: { _sum: { quantity: 'desc' } },
-    take: params.limit ?? 10,
+
   });
 
-  // Populate product names
+  const sold = new Map(items.map(item => [item.productId, item._sum]));
   const products = await db.product.findMany({
-    where: { id: { in: items.map((i) => i.productId) } },
-    select: { id: true, name: true },
+    where: { OR: [
+      { isActive: true, category: { isActive: true }, createdAt: { lt: end } },
+      { id: { in: Array.from(sold.keys()) } },
+    ] },
+    select: { id: true, name: true, sku: true },
   });
-
-  const result = items.map((i) => {
-    const prod = products.find((p) => p.id === i.productId);
-    return {
-      productId: i.productId,
-      name: prod?.name ?? 'Unknown',
-      quantitySold: i._sum?.quantity ?? 0,
-      revenue: i._sum?.lineTotal ?? 0,
-    };
-  });
-
-  return result;
+  return products.map(product => ({
+    productId: product.id,
+    name: product.sku ? product.name + " · " + product.sku : product.name,
+    quantitySold: sold.get(product.id)?.quantity ?? 0,
+    revenue: sold.get(product.id)?.lineTotal ?? 0,
+  })).sort((a,b) => b.quantitySold - a.quantitySold || a.name.localeCompare(b.name, "id"))
+    .slice(0, params.limit);
 }
 
 /** Payment method breakdown for PAID payments */

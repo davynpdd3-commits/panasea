@@ -74,8 +74,7 @@ export default function ReportsDashboard() {
     data &&
     (data.summary.transactionCount > 0 ||
       data.summary.revenue > 0 ||
-      data.daily.some(day => day.amount > 0) ||
-      data.topProducts.length > 0);
+      data.daily.some(day => day.amount > 0));
 
   return (
     <div className="space-y-6">
@@ -114,6 +113,8 @@ export default function ReportsDashboard() {
           onRetry={() => fetchReport(from, to)}
         />
       )}
+
+      {!loading && !error && data && <TopProductsTable products={data.topProducts} from={from} to={to} />}
 
       {/* Empty State when no transactions found */}
       {!loading && !error && data && !hasData && (
@@ -187,8 +188,8 @@ export default function ReportsDashboard() {
           <SalesTrendChart data={data.daily} />
 
           {/* Top Products & Payment Breakdown */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <TopProductsTable products={data.topProducts} />
+          <div>
+
             <PaymentBreakdownChart data={data.paymentBreakdown} />
           </div>
 

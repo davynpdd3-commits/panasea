@@ -20,7 +20,7 @@ async function sales(request: Request) {
   const url = new URL(request.url);
   const from = url.searchParams.get('from') ?? undefined;
   const to = url.searchParams.get('to') ?? undefined;
-  const limit = Number(url.searchParams.get('limit') ?? 10);
+  const limit = Number(url.searchParams.get('limit')) || undefined;
 
   const session = await requireSession();
   requirePermission(session, 'reports.view');
