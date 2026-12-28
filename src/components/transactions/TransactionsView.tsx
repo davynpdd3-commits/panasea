@@ -5,8 +5,12 @@ import { formatRupiah } from "@/lib/utils";
 import { apiRequest } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
+import { useToast } from "@/components/ui/toast";
+import { useRouter } from "next/navigation";
 import { ReceiptModal } from "@/components/pos/ReceiptModal";
 import {
+  Trash2,
   Search,
   Receipt,
   Calendar,
@@ -29,6 +33,7 @@ interface TransactionsViewProps {
     pageSize: number;
   };
   storeSettings?: any;
+  canDelete: boolean;
 }
 
 const STATUS_LABELS: Record<string, { label: string; bg: string; text: string; icon: any }> = {
@@ -64,7 +69,7 @@ const STATUS_LABELS: Record<string, { label: string; bg: string; text: string; i
   },
 };
 
-export function TransactionsView({ initialData, storeSettings }: TransactionsViewProps) {
+export function TransactionsView({ initialData, storeSettings, canDelete }: TransactionsViewProps) {
   const [orders, setOrders] = useState<any[]>(initialData.items);
   const [total, setTotal] = useState(initialData.total);
   const [page, setPage] = useState(initialData.page);
@@ -78,6 +83,36 @@ export function TransactionsView({ initialData, storeSettings }: TransactionsVie
 
   // Receipt Modal for selected order
   const [selectedOrderForReceipt, setSelectedOrderForReceipt] = useState<any | null>(null);
+
+  const router = useRouter();
+  const { showToast } = useToast();
+  const [target, setTarget] = useState<any | null>(null);
+  const [reason, setReason] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
+  async function removeTransaction() {
+    if (!canDelete || !target || deleting || !reason.trim()) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await apiRequest("/api/orders/" + target.id, {
+        method: "DELETE",
+        body: JSON.stringify({
+          reason: reason.trim(), expectedUpdatedAt: target.updatedAt,
+          expectedStatus: target.status, expectedPayment: target.payment?.status ?? null,
+        }),
+      });
+      setTarget(null);
+      showToast("Transaksi " + target.orderNumber + " dihapus.", "success");
+      await fetchOrders(orders.length === 1 ? Math.max(1, page - 1) : page);
+      router.refresh();
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : "Gagal menghapus transaksi.");
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   const latest = useRef(0);
   const [filterError, setFilterError] = useState("");
@@ -264,6 +299,13 @@ export function TransactionsView({ initialData, storeSettings }: TransactionsVie
                     <tr key={order.id} className="hover:bg-cream/30 transition-colors">
                       <td className="py-3.5 px-4 font-bold font-mono text-ink">
                         {order.orderNumber}
+                        {canDelete && (
+                          <button type="button" aria-label={"Hapus transaksi " + order.orderNumber}
+                            className="mt-1 flex items-center gap-1 rounded-md px-1 py-2 font-sans text-xs font-medium text-danger hover:bg-danger-bg"
+                            onClick={() => { setTarget(order); setDeleteError(""); setReason(""); }}>
+                            <Trash2 size={15} /> Hapus
+                          </button>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-ink-muted whitespace-nowrap text-xs">
                         {new Date(order.payment?.paidAt ?? order.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta",
@@ -357,6 +399,37 @@ export function TransactionsView({ initialData, storeSettings }: TransactionsVie
           </div>
         </div>
       </div>
+
+      {canDelete && target && (
+        <Modal open title="Hapus transaksi?" onClose={() => { if (!deleting) setTarget(null); }}>
+          <div className="space-y-4 text-sm text-ink">
+            <div className="rounded-lg bg-cream p-3">
+              <p className="font-mono font-semibold">{target.orderNumber}</p>
+              <p>{target.cashier?.name} · {STATUS_LABELS[target.status]?.label} · {target.payment?.paymentMethod ?? "Belum dibayar"}</p>
+              <p className="mt-1 text-lg font-bold">{formatRupiah(target.grandTotal)}</p>
+            </div>
+            <p>Transaksi akan hilang dari riwayat dan laporan. Alasan penghapusan tetap tercatat.</p>
+            {target.payment?.status === "PAID" && (
+              <p>Omzet akan berkurang. Stok yang terpotong akan dikembalikan dan poin yang diperoleh akan ditarik.</p>
+            )}
+            {(target.payment?.status === "PAID" || target.payment?.status === "PENDING") && (
+              <p className="font-medium text-danger">Jika pelanggan sudah membayar, pengembalian uang dilakukan secara manual.</p>
+            )}
+            <label className="block font-medium">Alasan penghapusan
+              <textarea className="mt-2 block w-full rounded-lg border bg-surface p-3 font-normal"
+                value={reason} onChange={e => setReason(e.target.value)} rows={2} disabled={deleting}
+                maxLength={300} placeholder="Contoh: Transaksi tercatat dua kali" />
+            </label>
+            {deleteError && <p role="alert" className="text-danger">{deleteError}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" disabled={deleting} onClick={() => setTarget(null)}>Batal</Button>
+              <Button variant="danger" disabled={deleting || !reason.trim()} onClick={removeTransaction}>
+                {deleting ? "Menghapus…" : "Hapus transaksi"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* Struk Modal */}
       {selectedOrderForReceipt && (

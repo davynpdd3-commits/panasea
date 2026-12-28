@@ -109,7 +109,7 @@ export async function getTransactionStatusCounts(params: { from?: string; to?: s
 
   const counts = await db.order.groupBy({
     by: ['status'],
-    where: { createdAt: { gte: start, lt: end } },
+    where: { status: { not: 'DELETED' }, createdAt: { gte: start, lt: end } },
     _count: { status: true },
   });
 

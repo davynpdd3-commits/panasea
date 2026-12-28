@@ -30,7 +30,7 @@ export interface ConfirmQrisInput {
 /** Fetch a payable order with full includes, or throw. */
 async function getPayableOrder(orderId: string, cashierId: string) {
   const order = await db.order.findUnique({
-    where: { id: orderId, cashierId },
+    where: { id: orderId, cashierId, status: { not: "DELETED" } },
     include: {
       payment: true,
       items: {
@@ -330,7 +330,7 @@ export async function cancelQrisPayment(paymentId: string, cashierId: string) {
 
 export async function getPaymentById(paymentId: string) {
   return db.payment.findUnique({
-    where: { id: paymentId },
+    where: { id: paymentId, order: { status: { not: "DELETED" } } },
     include: {
       createdBy: { select: { id: true, name: true } },
       confirmedBy: { select: { id: true, name: true } },
@@ -355,7 +355,7 @@ export async function getPaymentById(paymentId: string) {
 
 export async function getPaymentByOrderId(orderId: string) {
   return db.payment.findUnique({
-    where: { orderId },
+    where: { orderId, order: { status: { not: "DELETED" } } },
     include: {
       createdBy: { select: { id: true, name: true } },
       confirmedBy: { select: { id: true, name: true } },
@@ -379,6 +379,7 @@ export async function listPayments(params: {
   method?: PaymentMethod;
 }) {
   const where = {
+    order: { status: { not: "DELETED" } },
     ...(params.status ? { status: params.status } : {}),
     ...(params.method ? { paymentMethod: params.method } : {}),
   };

@@ -26,7 +26,7 @@ export default async function TransactionsPage() {
         </div>
       </div>
 
-      <TransactionsView initialData={initialData} storeSettings={storeSettings} />
+      <TransactionsView canDelete={session.user.role === "OWNER"} initialData={initialData} storeSettings={storeSettings} />
     </div>
   );
 }
