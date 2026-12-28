@@ -1,33 +1,6 @@
 import { db } from '@/lib/db';
 
-/**
- * Parse a YYYY-MM-DD string as LOCAL time (not UTC) to avoid Asia/Jakarta off-by-one.
- * new Date("2024-01-01") parses as UTC midnight → Dec 31 17:00 WIB.
- * This version constructs the date in local time.
- */
-function parseLocalDate(iso: string): Date {
-  const [y = 2026, m = 1, d = 1] = iso.split('-').map(Number);
-  return new Date(y, m - 1, d);
-}
-
-/**
- * Helper to parse optional ISO date strings and default to a range.
- * Returns start and end Date objects inclusive (local time).
- */
-function parseDateRange(from?: string, to?: string) {
-  const now = new Date();
-  const defaultFrom = new Date(now);
-  defaultFrom.setDate(now.getDate() - 30);
-  defaultFrom.setHours(0, 0, 0, 0);
-
-  const start = from ? parseLocalDate(from) : defaultFrom;
-  start.setHours(0, 0, 0, 0);
-
-  const end = to ? parseLocalDate(to) : new Date(now);
-  end.setHours(23, 59, 59, 999);
-
-  return { start, end };
-}
+import { businessDay, DAY, parseDateRange } from "@/lib/business-day";
 
 /** Sales summary based on PAID payments only */
 export async function getSalesSummary(params: { from?: string; to?: string }) {
@@ -37,7 +10,7 @@ export async function getSalesSummary(params: { from?: string; to?: string }) {
   const payments = await db.payment.findMany({
     where: {
       status: 'PAID',
-      createdAt: { gte: start, lte: end },
+      paidAt: { gte: start, lt: end },
     },
     select: { amount: true, orderId: true },
   });
@@ -64,24 +37,21 @@ export async function getDailySales(params: { from?: string; to?: string }) {
   const { start, end } = parseDateRange(params.from, params.to);
 
   const payments = await db.payment.findMany({
-    where: { status: 'PAID', createdAt: { gte: start, lte: end } },
-    select: { amount: true, createdAt: true },
+    where: { status: 'PAID', paidAt: { gte: start, lt: end } },
+    select: { amount: true, paidAt: true },
   });
 
-  // Explicitly type the map to avoid TS index errors
-  const dailyMap: { [key: string]: number } = {};
-  payments.forEach((p) => {
-    if (!p.createdAt) return; // safety check
-    const iso = p.createdAt.toISOString();
-    const day: string = iso.slice(0, 10); // YYYY-MM-DD
-    dailyMap[day] = (dailyMap[day] ?? 0) + p.amount;
-  });
-
-  // Convert to sorted array
-  const daily = Object.entries(dailyMap)
-    .map(([date, amount]) => ({ date, amount }))
-    .sort((a, b) => a.date.localeCompare(b.date));
-
+  const dailyMap = new Map<string, number>();
+  for (const payment of payments) {
+    if (!payment.paidAt) continue;
+    const day = businessDay(payment.paidAt);
+    dailyMap.set(day, (dailyMap.get(day) ?? 0) + payment.amount);
+  }
+  const daily = [];
+  for (let time = start.getTime(); time < end.getTime(); time += DAY) {
+    const date = businessDay(new Date(time));
+    daily.push({ date, amount: dailyMap.get(date) ?? 0 });
+  }
   return daily;
 }
 
@@ -91,7 +61,7 @@ export async function getTopProducts(params: { from?: string; to?: string; limit
 
   // Get payments to filter orders
   const paidOrders = await db.payment.findMany({
-    where: { status: 'PAID', createdAt: { gte: start, lte: end } },
+    where: { status: 'PAID', paidAt: { gte: start, lt: end } },
     select: { orderId: true },
   });
   const orderIds = paidOrders.map((p) => p.orderId);
@@ -129,7 +99,7 @@ export async function getPaymentBreakdown(params: { from?: string; to?: string }
 
   const breakdown = await db.payment.groupBy({
     by: ['paymentMethod'],
-    where: { status: 'PAID', createdAt: { gte: start, lte: end } },
+    where: { status: 'PAID', paidAt: { gte: start, lt: end } },
     _sum: { amount: true },
   });
 
@@ -142,7 +112,7 @@ export async function getTransactionStatusCounts(params: { from?: string; to?: s
 
   const counts = await db.order.groupBy({
     by: ['status'],
-    where: { createdAt: { gte: start, lte: end } },
+    where: { createdAt: { gte: start, lt: end } },
     _count: { status: true },
   });
 

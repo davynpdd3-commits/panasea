@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { NotFoundError } from "@/lib/errors";
+import { NotFoundError, ValidationError } from "@/lib/errors";
 import type {
   CreateProductInput,
   UpdateProductInput,
@@ -17,7 +17,7 @@ interface ProductListParams {
 
 export async function listProducts(params: ProductListParams) {
   const where = {
-    ...(params.search ? { name: { contains: params.search } } : {}),
+    ...(params.search ? { OR: [{ name: { contains: params.search, mode: "insensitive" as const } }, { sku: { contains: params.search, mode: "insensitive" as const } }] } : {}),
     ...(params.categoryId ? { categoryId: params.categoryId } : {}),
     ...(params.status === "active"
       ? { isActive: true }
@@ -60,6 +60,7 @@ export async function getProduct(id: string) {
 }
 
 export async function createProduct(input: CreateProductInput) {
+  if (input.price <= 0) throw new ValidationError("Isi harga jual di atas Rp0.");
   return db.product.create({
     data: {
       categoryId: input.categoryId,
@@ -74,6 +75,12 @@ export async function createProduct(input: CreateProductInput) {
 }
 
 export async function updateProduct(id: string, input: UpdateProductInput) {
+  if (input.isActive || input.price === 0) {
+    const existing = await db.product.findUniqueOrThrow({ where: { id } });
+    if ((input.isActive ?? existing.isActive) && !(input.price ?? existing.price)) {
+      throw new ValidationError("Isi harga jual terlebih dahulu sebelum mengaktifkan produk.");
+    }
+  }
   return db.product.update({
     where: { id },
     data: {
@@ -90,9 +97,8 @@ export async function updateProduct(id: string, input: UpdateProductInput) {
 }
 
 export async function deleteProduct(id: string) {
-  // Variants and product-addon links cascade automatically (see schema).
-  // No transaction/order history references products yet in this batch.
-  await db.product.delete({ where: { id } });
+  // Retain recipes, inventory references and historical receipts.
+  await db.product.update({ where: { id }, data: { isActive: false } });
 }
 
 export async function createVariant(productId: string, input: CreateVariantInput) {

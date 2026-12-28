@@ -1,3 +1,4 @@
+import { toErrorResponse } from '@/lib/api-response';
 import { NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic'; // Ensure route is always treated as dynamic during build
@@ -12,6 +13,10 @@ import {
 } from '@/lib/services/report-service';
 
 export async function GET(request: Request) {
+  return sales(request).catch(toErrorResponse);
+}
+
+async function sales(request: Request) {
   const url = new URL(request.url);
   const from = url.searchParams.get('from') ?? undefined;
   const to = url.searchParams.get('to') ?? undefined;

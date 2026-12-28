@@ -2,18 +2,21 @@
 
 import { usePos, type ProductWithRelations } from "./PosContext";
 import { useState } from "react";
-import { Search } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { MenuArt } from "./MenuArt";
+import { Plus, ArrowUpRight, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { formatRupiah } from "@/lib/utils";
 import { ProductOptionsModal } from "./ProductOptionsModal";
 
 export function PosCatalog() {
-  const { categories, products, activeCategory, setActiveCategory, searchQuery, setSearchQuery, addToCart } = usePos();
+  const reduced = useReducedMotion();
+  const { cart, categories, products, activeCategory, setActiveCategory, searchQuery, setSearchQuery, addToCart } = usePos();
   const [selectedProduct, setSelectedProduct] = useState<ProductWithRelations | null>(null);
 
   const filteredProducts = products.filter((p) => {
     if (activeCategory && p.categoryId !== activeCategory) return false;
-    if (searchQuery && !p.name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+    if (searchQuery && ![p.name, p.sku, p.id.slice(-6)].some(value => value?.toLowerCase().includes(searchQuery.trim().toLowerCase()))) return false;
     return true;
   });
 
@@ -32,13 +35,13 @@ export function PosCatalog() {
   return (
     <div className="flex h-full flex-col">
       {/* Header / Search */}
-      <div className="p-4 md:p-6 border-b border-border bg-surface shrink-0 flex items-center justify-between gap-4">
-        <h2 className="font-display text-xl text-ink hidden sm:block">Katalog Produk</h2>
+      <div className="px-4 pt-4 md:px-5 md:pt-5 shrink-0 flex items-center justify-between gap-4">
+        <h2 className="font-display text-xl text-ink hidden sm:block">Katalog</h2>
         <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+          <Search className="pointer-events-none absolute z-10 left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
           <Input 
-            placeholder="Cari produk..." 
-            className="pl-9 bg-cream/50" 
+            aria-label="Cari produk" placeholder="Cari nama atau kode produk"
+            className="pl-9 rounded-full bg-surface" 
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -46,7 +49,7 @@ export function PosCatalog() {
       </div>
 
       {/* Categories */}
-      <div className="border-b border-border bg-surface/50 overflow-x-auto shrink-0">
+      <div className="overflow-x-auto shrink-0">
         <div className="flex p-3 gap-2 min-w-max">
           <button
             className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
@@ -75,37 +78,43 @@ export function PosCatalog() {
       </div>
 
       {/* Product Grid */}
-      <div className="flex-1 overflow-y-auto p-4 md:p-6 bg-cream">
+      <div className="flex-1 overflow-y-auto p-3 pt-1 md:px-5 md:pb-5 bg-cream">
         {filteredProducts.length === 0 ? (
           <div className="flex h-full items-center justify-center text-ink-muted">
             Produk tidak ditemukan.
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-            {filteredProducts.map((product) => (
-              <button
-                key={product.id}
-                onClick={() => handleProductClick(product)}
-                className="group flex flex-col text-left overflow-hidden rounded-xl border border-border bg-surface transition-all hover:border-coffee-300 hover:shadow-sm"
-              >
-                <div className="flex-1 p-4">
-                  <h3 className="font-medium text-ink group-hover:text-coffee-600 line-clamp-2">{product.name}</h3>
-                  <p className="mt-1 text-sm text-ink-muted">
-                    {product.variants.length > 0 ? "Mulai dari " : ""}
-                    {formatRupiah(
-                      product.variants.length > 0 
-                        ? Math.min(...product.variants.map((v) => v.price)) 
-                        : product.price
-                    )}
-                  </p>
-                </div>
-                {(product.variants.length > 0 || product.addons.length > 0) && (
-                  <div className="bg-cream/50 px-4 py-2 text-xs text-ink-subtle border-t border-border group-hover:bg-coffee-50 group-hover:text-coffee-700 transition-colors">
-                    Pilih Opsi &rarr;
-                  </div>
-                )}
-              </button>
-            ))}
+          <div className="menu-grid">
+            {filteredProducts.map((product, index) => {
+              const options = product.variants.length > 0 || product.addons.length > 0;
+              const category = categories.find(c => c.id === product.categoryId)?.name ?? "";
+              const qty = cart.reduce((n, item) => item.productId === product.id ? n + item.quantity : n, 0);
+              return (
+                <motion.button key={product.id} type="button" className="menu-tile" data-chosen={qty > 0}
+                  onClick={() => handleProductClick(product)}
+                  initial={reduced ? false : { opacity: .25, y: 6 }}
+                  animate={{ opacity: 1, y: 0, transition: { duration: .2, delay: Math.min(index, 9) * .018 } }}
+                  whileHover={reduced ? undefined : { y: -3, transition: { duration: .15 } }}
+                  whileTap={reduced ? undefined : { scale: .98 }}>
+                  <span aria-hidden="true" className="menu-art">
+                    <MenuArt name={product.name} category={category} />
+                    {qty > 0 && <b>{qty}×</b>}
+                  </span>
+                  <strong>{product.name}</strong>
+                  {products.some(p => p.id !== product.id && p.name.trim().toLowerCase() === product.name.trim().toLowerCase()) &&
+                    <small>Kode {product.sku || product.id.slice(-6)}</small>}
+                  <span className="menu-price">
+                    <span>{product.variants.length > 0 && <small className="block">Mulai dari</small>}
+                      {formatRupiah(product.variants.length ? Math.min(...product.variants.map(v => v.price)) : product.price)}
+                    </span>
+                    <span className="menu-action">
+                      {options ? <ArrowUpRight size={16}/> : <Plus size={16}/>}
+                      <span className="sr-only">{options ? "Pilih opsi" : "Tambah"}</span>
+                    </span>
+                  </span>
+                </motion.button>
+              );
+            })}
           </div>
         )}
       </div>

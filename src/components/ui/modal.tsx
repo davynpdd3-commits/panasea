@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useState, useEffect, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 interface ModalProps {
@@ -12,6 +13,8 @@ interface ModalProps {
 }
 
 export function Modal({ open, onClose, title, children, widthClassName = "max-w-lg" }: ModalProps) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   useEffect(() => {
     if (!open) return;
     function onKeyDown(e: KeyboardEvent) {
@@ -21,15 +24,15 @@ export function Modal({ open, onClose, title, children, widthClassName = "max-w-
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-coffee-900/40 px-4 py-8 sm:items-center">
+  return createPortal(
+    <div data-lenis-prevent className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-coffee-900/40 px-4 py-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`w-full ${widthClassName} rounded-md border border-border bg-surface shadow-elevated`}
+        className={`my-auto w-full ${widthClassName} rounded-md border border-border bg-surface shadow-elevated`}
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <h2 className="font-display text-lg text-ink">{title}</h2>
@@ -44,6 +47,6 @@ export function Modal({ open, onClose, title, children, widthClassName = "max-w-
         </div>
         <div className="px-5 py-4">{children}</div>
       </div>
-    </div>
+    </div>, document.body
   );
 }

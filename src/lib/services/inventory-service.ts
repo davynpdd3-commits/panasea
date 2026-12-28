@@ -41,6 +41,7 @@ export async function recordMovementInTx(
   tx: Prisma.TransactionClient,
   input: RecordMovementInput
 ) {
+  await tx.$queryRaw`SELECT id FROM "Ingredient" WHERE id = ${input.ingredientId} FOR UPDATE`;
   const ingredient = await tx.ingredient.findUnique({
     where: { id: input.ingredientId },
     include: { unit: true },
@@ -163,7 +164,7 @@ export async function deductInventoryForOrderInTx(
         })
       : null;
 
-    if (!recipe) {
+    if (!recipe?.isActive) {
       // Fall back to base product recipe (variantId = null)
       recipe = await tx.recipe.findFirst({
         where: {

@@ -1,3 +1,4 @@
+import { businessDay, dayStart } from "@/lib/business-day";
 import { db } from "@/lib/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 
@@ -22,25 +23,28 @@ export async function openShift(input: OpenShiftInput) {
     throw new ValidationError("Modal awal kas (opening cash) tidak boleh negatif.");
   }
 
-  // Check if cashier already has an active OPEN shift
-  const existing = await db.shift.findFirst({
-    where: { cashierId: input.cashierId, status: "OPEN" },
-  });
+  return db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${input.cashierId} FOR UPDATE`;
+    // Check if cashier already has an active OPEN shift
+    const existing = await tx.shift.findFirst({
+      where: { cashierId: input.cashierId, status: "OPEN" },
+    });
 
-  if (existing) {
-    throw new ConflictError("Anda sudah memiliki shift yang sedang aktif. Silakan tutup shift sebelumnya terlebih dahulu.");
-  }
+    if (existing) {
+      throw new ConflictError("Anda sudah memiliki shift yang sedang aktif. Silakan tutup shift sebelumnya terlebih dahulu.");
+    }
 
-  return db.shift.create({
-    data: {
-      cashierId: input.cashierId,
-      openingCash: input.openingCash,
-      status: "OPEN",
-      notes: input.notes?.trim() || null,
-    },
-    include: {
-      cashier: { select: { id: true, name: true, email: true } },
-    },
+    return tx.shift.create({
+      data: {
+        cashierId: input.cashierId,
+        openingCash: input.openingCash,
+        status: "OPEN",
+        notes: input.notes?.trim() || null,
+      },
+      include: {
+        cashier: { select: { id: true, name: true, email: true } },
+      },
+    });
   });
 }
 
@@ -64,7 +68,7 @@ export async function getActiveShiftSummary(cashierId: string) {
       paymentMethod: "CASH",
       status: "PAID",
       createdById: cashierId,
-      createdAt: {
+      paidAt: {
         gte: shift.openedAt,
         lte: shift.closedAt ?? new Date(),
       },
@@ -78,7 +82,7 @@ export async function getActiveShiftSummary(cashierId: string) {
       paymentMethod: "QRIS",
       status: "PAID",
       createdById: cashierId,
-      createdAt: {
+      paidAt: {
         gte: shift.openedAt,
         lte: shift.closedAt ?? new Date(),
       },
@@ -117,6 +121,7 @@ export async function closeShift(input: CloseShiftInput) {
     throw new NotFoundError("Shift kasir");
   }
 
+  if (shift.cashierId !== input.cashierId) throw new ConflictError("Shift ini milik kasir lain.");
   if (shift.status !== "OPEN") {
     throw new ConflictError("Shift ini sudah ditutup.");
   }
@@ -128,7 +133,7 @@ export async function closeShift(input: CloseShiftInput) {
   const now = new Date();
 
   return db.shift.update({
-    where: { id: input.shiftId },
+    where: { id: input.shiftId, status: "OPEN" },
     data: {
       closingCash: input.closingCash,
       cashDiff,
@@ -177,9 +182,7 @@ export async function listShifts(params: {
 
 /** Helper used by dashboard to fetch owner‑only aggregates */
 export async function getOwnerDashboardStats() {
-  const today = new Date();
-  const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  startOfDay.setHours(0, 0, 0, 0);
+  const startOfDay = dayStart(businessDay());
 
   // Completed (PAID) payments today
   const paymentsToday = await db.payment.aggregate({
@@ -187,22 +190,22 @@ export async function getOwnerDashboardStats() {
     _count: { _all: true },
     where: {
       status: "PAID",
-      createdAt: { gte: startOfDay },
+      paidAt: { gte: startOfDay },
     },
   });
 
   const cashToday = await db.payment.aggregate({
     _sum: { amount: true },
-    where: { paymentMethod: "CASH", status: "PAID", createdAt: { gte: startOfDay } },
+    where: { paymentMethod: "CASH", status: "PAID", paidAt: { gte: startOfDay } },
   });
 
   const qrisToday = await db.payment.aggregate({
     _sum: { amount: true },
-    where: { paymentMethod: "QRIS", status: "PAID", createdAt: { gte: startOfDay } },
+    where: { paymentMethod: "QRIS", status: "PAID", paidAt: { gte: startOfDay } },
   });
 
   const transactionCount = await db.payment.count({
-    where: { status: "PAID", createdAt: { gte: startOfDay } },
+    where: { status: "PAID", paidAt: { gte: startOfDay } },
   });
 
   // Top‑selling products today (by quantity)
@@ -212,7 +215,7 @@ export async function getOwnerDashboardStats() {
     where: {
       order: {
         status: "COMPLETED",
-        createdAt: { gte: startOfDay },
+        payment: { status: "PAID", paidAt: { gte: startOfDay } },
       },
     },
     orderBy: { _sum: { quantity: "desc" } },

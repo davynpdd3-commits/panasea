@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { ReportResponse } from "@/lib/types/report-types";
 import DateFilter from "@/components/reports/DateFilter";
 import SummaryCard from "@/components/reports/SummaryCard";
@@ -22,15 +22,6 @@ const formatIDR = (value: number) =>
     maximumFractionDigits: 0,
   }).format(value);
 
-// Helper for local date string YYYY-MM-DD (Asia/Jakarta safe)
-function getTodayLocalDate(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
 export default function ReportsDashboard() {
   const [from, setFrom] = useState<string>("");
   const [to, setTo] = useState<string>("");
@@ -38,8 +29,10 @@ export default function ReportsDashboard() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const latest = useRef(0);
   const fetchReport = useCallback(async (fromDate: string, toDate: string) => {
     if (!fromDate || !toDate) return;
+    const request = ++latest.current;
     setLoading(true);
     setError(null);
     try {
@@ -49,20 +42,14 @@ export default function ReportsDashboard() {
         throw new Error(`Gagal memuat data laporan (${res.status}): ${txt}`);
       }
       const json = (await res.json()) as ReportResponse;
-      setData(json);
+      if (request === latest.current) setData(json);
     } catch (e: any) {
+      if (request !== latest.current) return;
       setError(e.message || "Terjadi kesalahan saat memuat data laporan.");
       setData(null);
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
-  }, []);
-
-  // Initialize with today's local date
-  useEffect(() => {
-    const today = getTodayLocalDate();
-    setFrom(today);
-    setTo(today);
   }, []);
 
   // When from/to change, fetch report
@@ -87,7 +74,7 @@ export default function ReportsDashboard() {
     data &&
     (data.summary.transactionCount > 0 ||
       data.summary.revenue > 0 ||
-      data.daily.length > 0 ||
+      data.daily.some(day => day.amount > 0) ||
       data.topProducts.length > 0);
 
   return (
@@ -131,17 +118,17 @@ export default function ReportsDashboard() {
       {/* Empty State when no transactions found */}
       {!loading && !error && data && !hasData && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="report-summary">
             <SummaryCard
               title="Total Omzet"
               value={formatIDR(0)}
-              subtitle="Pendapatan kotor (PAID)"
+              subtitle="Total pembayaran lunas"
               icon={<TrendingUp className="w-5 h-5" />}
             />
             <SummaryCard
               title="Total Transaksi"
               value="0"
-              subtitle="Transaksi lunas berhasil"
+              subtitle="Struk lunas"
               icon={<Receipt className="w-5 h-5" />}
             />
             <SummaryCard
@@ -153,14 +140,14 @@ export default function ReportsDashboard() {
             <SummaryCard
               title="Total Item Terjual"
               value="0"
-              subtitle="Kuantitas menu terjual"
+              subtitle="Dari seluruh struk lunas"
               icon={<ShoppingBag className="w-5 h-5" />}
             />
           </div>
 
           <EmptyState
             title="Tidak Ada Data Penjualan"
-            description="Belum ada transaksi berstatus PAID pada rentang tanggal ini. Silakan pilih rentang tanggal lain atau gunakan filter 7 Hari / Bulan Ini."
+            description="Belum ada transaksi lunas. Coba pilih tanggal lain."
           />
         </div>
       )}
@@ -169,17 +156,17 @@ export default function ReportsDashboard() {
       {!loading && !error && data && hasData && (
         <>
           {/* Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="report-summary">
             <SummaryCard
               title="Total Omzet"
               value={formatIDR(data.summary.revenue)}
-              subtitle="Pendapatan kotor (PAID)"
+              subtitle="Total pembayaran lunas"
               icon={<TrendingUp className="w-5 h-5" />}
             />
             <SummaryCard
               title="Total Transaksi"
               value={data.summary.transactionCount.toLocaleString("id-ID")}
-              subtitle="Transaksi lunas berhasil"
+              subtitle="Struk lunas"
               icon={<Receipt className="w-5 h-5" />}
             />
             <SummaryCard
@@ -191,7 +178,7 @@ export default function ReportsDashboard() {
             <SummaryCard
               title="Total Item Terjual"
               value={data.summary.totalItemsSold.toLocaleString("id-ID")}
-              subtitle="Kuantitas menu terjual"
+              subtitle="Dari seluruh struk lunas"
               icon={<ShoppingBag className="w-5 h-5" />}
             />
           </div>

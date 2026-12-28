@@ -134,7 +134,7 @@ export function ProductOptionsModal({ product, onClose }: ProductOptionsModalPro
         <div className="flex items-center justify-between pt-4 border-t border-border">
           <div className="flex items-center gap-4">
             <button
-              onClick={() => setQuantity(Math.max(1, quantity - 1))}
+              aria-label="Kurangi jumlah" onClick={() => setQuantity(Math.max(1, quantity - 1))}
               className="w-10 h-10 rounded-full bg-cream border border-border flex items-center justify-center text-ink hover:bg-surface disabled:opacity-50"
               disabled={quantity <= 1}
             >
@@ -142,7 +142,7 @@ export function ProductOptionsModal({ product, onClose }: ProductOptionsModalPro
             </button>
             <span className="font-medium w-4 text-center">{quantity}</span>
             <button
-              onClick={() => setQuantity(quantity + 1)}
+              aria-label="Tambah jumlah" onClick={() => setQuantity(quantity + 1)}
               className="w-10 h-10 rounded-full bg-cream border border-border flex items-center justify-center text-ink hover:bg-surface"
             >
               +

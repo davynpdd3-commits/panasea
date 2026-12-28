@@ -6,7 +6,8 @@ export function StatusBadge({ active }: { active: boolean }) {
   );
 }
 
-export function LowStockBadge({ isLow }: { isLow: boolean }) {
+export function LowStockBadge({ isLow, empty }: { isLow: boolean; empty: boolean }) {
+  if (empty) return <Badge tone="danger">Stok Habis</Badge>;
   if (!isLow) return <Badge tone="success">Aman</Badge>;
   return <Badge tone="warning">Stok Menipis</Badge>;
 }

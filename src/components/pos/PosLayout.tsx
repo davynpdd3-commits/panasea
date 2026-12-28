@@ -1,9 +1,11 @@
 "use client";
 
-import { PosProvider, type ProductWithRelations } from "./PosContext";
+import { useState } from "react";
+import { formatRupiah } from "@/lib/utils";
+import { PosProvider, usePos, type ProductWithRelations } from "./PosContext";
 import { PosCatalog } from "./PosCatalog";
 import { PosCart } from "./PosCart";
-import type { Category, Addon, Order } from "@prisma/client";
+import type { Category, Addon } from "@prisma/client";
 
 interface PosLayoutProps {
   categories: Category[];
@@ -24,20 +26,36 @@ export function PosLayout({
 }: PosLayoutProps) {
   return (
     <PosProvider categories={categories} products={products} addons={addons}>
-      <div className="flex h-full w-full flex-col md:flex-row overflow-hidden bg-cream">
-        <div className="flex-1 flex flex-col min-w-0 h-full border-r border-border">
-          <PosCatalog />
-        </div>
-        <div className="w-full md:w-[400px] lg:w-[450px] shrink-0 h-full flex flex-col bg-surface shadow-[-4px_0_12px_rgba(0,0,0,0.02)] z-10">
-          <PosCart
-            initialHeldOrders={initialHeldOrders}
-            storeSettings={storeSettings}
-            initialActiveShift={initialActiveShift}
-          />
-        </div>
-      </div>
+      <Workspace initialHeldOrders={initialHeldOrders} storeSettings={storeSettings} initialActiveShift={initialActiveShift} />
     </PosProvider>
   );
 }
 
+function Workspace(props: Pick<PosLayoutProps, "initialHeldOrders" | "storeSettings" | "initialActiveShift">) {
+  const { cart, cartTotal } = usePos();
+  const [showCart, setShowCart] = useState(false);
+  const count = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const tab = (active: boolean) => "min-h-11 rounded-lg px-3 text-sm font-semibold " +
+    (active ? "bg-coffee-600 text-surface" : "bg-cream text-coffee-700");
 
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-cream">
+      <div className="flex gap-2 border-b bg-surface p-2 lg:hidden">
+        <button type="button" className={tab(!showCart)} aria-pressed={!showCart} onClick={() => setShowCart(false)}>
+          Katalog
+        </button>
+        <button type="button" className={tab(showCart) + " flex-1"} aria-pressed={showCart} onClick={() => setShowCart(true)}>
+          Keranjang ({count}) · {formatRupiah(cartTotal)}
+        </button>
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <div className={`min-w-0 flex-1 border-r lg:block ${showCart ? "hidden" : "block"}`}>
+          <PosCatalog />
+        </div>
+        <div className={`w-full shrink-0 overflow-y-auto bg-surface lg:block lg:w-[340px] xl:w-[380px] ${showCart ? "block" : "hidden"}`}>
+          <PosCart {...props} />
+        </div>
+      </div>
+    </div>
+  );
+}

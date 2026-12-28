@@ -1,31 +1,32 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { StoreQr } from "./StoreQr";
+import { useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { formatRupiah } from "@/lib/utils";
 import { useToast } from "@/components/ui/toast";
 import { apiRequest } from "@/lib/api-client";
-import { Banknote, QrCode, ArrowRight, Check, X, Loader2, AlertCircle } from "lucide-react";
+import { Banknote, QrCode, Check, X, Loader2, AlertCircle } from "lucide-react";
 
 interface PaymentModalProps {
   order: any;
+  onTicketChange: (ticket: any) => void;
   onClose: () => void;
   onSuccess: (completedOrder: any) => void;
 }
 
-export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
+export function PaymentModal({ order, onClose, onSuccess, onTicketChange }: PaymentModalProps) {
   const { showToast } = useToast();
-  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "QRIS">("CASH");
+  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "QRIS">(order.payment?.status === "PENDING" ? "QRIS" : "CASH");
   const [cashTendered, setCashTendered] = useState<number>(order.grandTotal);
   const [cashInputString, setCashInputString] = useState<string>(String(order.grandTotal));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // QRIS states
-  const [qrPaymentId, setQrPaymentId] = useState<string | null>(null);
-  const [qrProcessing, setQrProcessing] = useState(false);
-  const [qrPolling, setQrPolling] = useState<NodeJS.Timeout | null>(null);
+  const [qrPaymentId, setQrPaymentId] = useState<string | null>(order.payment?.status === "PENDING" ? order.payment.id : null);
+  const [verified, setVerified] = useState(false);
 
   const grandTotal = order?.grandTotal || 0;
   const subtotal = order?.subtotal || 0;
@@ -55,15 +56,6 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
 
   const changeAmount = Math.max(0, cashTendered - grandTotal);
   const isInsufficient = cashTendered < grandTotal;
-
-  // Cleanup polling on unmount
-  useEffect(() => {
-    return () => {
-      if (qrPolling) {
-        clearInterval(qrPolling);
-      }
-    };
-  }, [qrPolling]);
 
   // Process Cash Payment
   const handleProcessCash = async () => {
@@ -111,23 +103,9 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
       });
 
       const paymentId = result.payment?.id ?? result.id;
+      onTicketChange(result.order);
       setQrPaymentId(paymentId);
-      setQrProcessing(true);
-
-      // Start polling for auto-completion
-      const interval = setInterval(async () => {
-        try {
-          const statusRes = await apiRequest<any>(`/api/payments/${paymentId}`);
-          if (statusRes.status === "PAID") {
-            clearInterval(interval);
-            setQrProcessing(false);
-            showToast("Pembayaran QRIS berhasil dikonfirmasi!", "success");
-            onSuccess(statusRes.order ?? statusRes);
-          }
-        } catch (_) {}
-      }, 3000);
-
-      setQrPolling(interval as any);
+      setVerified(false);
     } catch (e: any) {
       const msg = e.message || "Gagal membuat sesi QRIS.";
       setErrorMessage(msg);
@@ -137,17 +115,16 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
     }
   };
 
-  // Confirm QRIS Payment Manually (e.g. cashier saw customer's success screen)
+  // Only the cashier can confirm receipt in the merchant app.
   const handleConfirmQris = async () => {
-    if (!qrPaymentId) return;
+    if (!qrPaymentId || !verified || isSubmitting) return;
     setIsSubmitting(true);
     try {
       const result = await apiRequest<any>(`/api/payments/${qrPaymentId}`, {
         method: "PATCH",
-        body: JSON.stringify({ action: "confirm" }),
+        body: JSON.stringify({ action: "confirm", merchantVerified: true, verifiedAmount: grandTotal }),
       });
 
-      if (qrPolling) clearInterval(qrPolling);
       showToast("Pembayaran QRIS berhasil dikonfirmasi!", "success");
       onSuccess(result.order ?? result);
     } catch (e: any) {
@@ -164,13 +141,14 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
     if (!qrPaymentId) return;
     setIsSubmitting(true);
     try {
-      if (qrPolling) clearInterval(qrPolling);
-      await apiRequest<any>(`/api/payments/${qrPaymentId}`, {
+      const cancelled = await apiRequest<any>(`/api/payments/${qrPaymentId}`, {
         method: "PATCH",
         body: JSON.stringify({ action: "cancel" }),
       });
+      onTicketChange(cancelled.order);
+      setErrorMessage(null);
       setQrPaymentId(null);
-      setQrProcessing(false);
+      setVerified(false);
       showToast("Sesi pembayaran QRIS dibatalkan.", "success");
     } catch (e: any) {
       showToast(e.message || "Gagal membatalkan QRIS.", "error");
@@ -179,24 +157,35 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
     }
   };
 
+  const close = () => {
+    if (isSubmitting) return;
+    if (qrPaymentId) {
+      setErrorMessage("Batalkan QRIS atau konfirmasi pembayaran sebelum menutup.");
+      return;
+    }
+    onClose();
+  };
+
   return (
-    <Modal open={true} onClose={onClose} title="Pembayaran Pesanan">
+    <Modal open={true} onClose={close} title={qrPaymentId ? "QRIS Manual" : "Pembayaran Pesanan"}>
       <div className="space-y-5">
         {/* Total Display Header */}
-        <div className="bg-coffee-50 border border-coffee-200 rounded-xl p-4 text-center">
-          <p className="text-xs text-coffee-700 uppercase tracking-wider font-semibold">
-            Total yang Harus Dibayar
-          </p>
-          <p className="text-2xl sm:text-3xl font-bold font-display text-coffee-900 mt-1">
-            {formatRupiah(grandTotal)}
-          </p>
-          {(discount > 0 || subtotal !== grandTotal) && (
-            <div className="flex justify-center items-center gap-3 text-xs text-ink-muted mt-2 pt-2 border-t border-coffee-200/60">
-              <span>Subtotal: {formatRupiah(subtotal)}</span>
-              {discount > 0 && <span className="text-coffee-700 font-medium">Diskon: -{formatRupiah(discount)}</span>}
-            </div>
-          )}
-        </div>
+        {!qrPaymentId && (
+          <div className="bg-coffee-50 border border-coffee-200 rounded-xl p-4 text-center">
+            <p className="text-xs text-coffee-700 uppercase tracking-wider font-semibold">
+              Total yang Harus Dibayar
+            </p>
+            <p className="text-2xl sm:text-3xl font-bold font-display text-coffee-900 mt-1">
+              {formatRupiah(grandTotal)}
+            </p>
+            {(discount > 0 || subtotal !== grandTotal) && (
+              <div className="flex justify-center items-center gap-3 text-xs text-ink-muted mt-2 pt-2 border-t border-coffee-200/60">
+                <span>Subtotal: {formatRupiah(subtotal)}</span>
+                {discount > 0 && <span className="text-coffee-700 font-medium">Diskon: -{formatRupiah(discount)}</span>}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Error Alert if any */}
         {errorMessage && (
@@ -207,39 +196,43 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
         )}
 
         {/* Payment Method Selector */}
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              setPaymentMethod("CASH");
-              setErrorMessage(null);
-            }}
-            className={`flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl border text-sm font-semibold transition-all ${
-              paymentMethod === "CASH"
-                ? "bg-coffee-600 text-surface border-coffee-600 shadow-sm ring-2 ring-coffee-600/20"
-                : "bg-surface border-border text-ink hover:bg-cream hover:border-coffee-300"
-            }`}
-          >
-            <Banknote className="w-5 h-5" />
-            Tunai (Cash)
-          </button>
+        {!qrPaymentId && (
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => {
+                setPaymentMethod("CASH");
+                setErrorMessage(null);
+              }}
+              className={`flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl border text-sm font-semibold transition-all ${
+                paymentMethod === "CASH"
+                  ? "bg-coffee-600 text-surface border-coffee-600 shadow-sm ring-2 ring-coffee-600/20"
+                  : "bg-surface border-border text-ink hover:bg-cream hover:border-coffee-300"
+              }`}
+            >
+              <Banknote className="w-5 h-5" />
+              Tunai (Cash)
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setPaymentMethod("QRIS");
-              setErrorMessage(null);
-            }}
-            className={`flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl border text-sm font-semibold transition-all ${
-              paymentMethod === "QRIS"
-                ? "bg-coffee-600 text-surface border-coffee-600 shadow-sm ring-2 ring-coffee-600/20"
-                : "bg-surface border-border text-ink hover:bg-cream hover:border-coffee-300"
-            }`}
-          >
-            <QrCode className="w-5 h-5" />
-            QRIS Digital
-          </button>
-        </div>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => {
+                setPaymentMethod("QRIS");
+                setErrorMessage(null);
+              }}
+              className={`flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl border text-sm font-semibold transition-all ${
+                paymentMethod === "QRIS"
+                  ? "bg-coffee-600 text-surface border-coffee-600 shadow-sm ring-2 ring-coffee-600/20"
+                  : "bg-surface border-border text-ink hover:bg-cream hover:border-coffee-300"
+              }`}
+            >
+              <QrCode className="w-5 h-5" />
+              QRIS Manual
+            </button>
+          </div>
+        )}
 
         {/* CASH SECTION */}
         {paymentMethod === "CASH" && (
@@ -310,7 +303,7 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
 
         {/* QRIS SECTION */}
         {paymentMethod === "QRIS" && (
-          <div className="space-y-4 text-center py-2">
+          <div className="space-y-4 text-center">
             {!qrPaymentId ? (
               <div className="bg-cream/60 border border-border rounded-xl p-6 flex flex-col items-center">
                 <QrCode className="w-16 h-16 text-coffee-600 mb-3" />
@@ -318,7 +311,7 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
                   Pembayaran Menggunakan QRIS
                 </h4>
                 <p className="text-xs text-ink-muted max-w-xs mb-4">
-                  Tekan tombol di bawah untuk menampilkan kode QR dan memulai sesi pembayaran.
+                  Gunakan kode QRIS milik toko. Konfirmasi pembayaran secara manual setelah dana diterima.
                 </p>
                 <Button
                   onClick={handleInitiateQris}
@@ -328,44 +321,42 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
                   {isSubmitting ? (
                     <Loader2 className="w-4 h-4 animate-spin mr-2" />
                   ) : null}
-                  Mulai QRIS
+                  Tampilkan QRIS
                 </Button>
               </div>
             ) : (
-              <div className="bg-surface border border-border rounded-xl p-5 space-y-4">
+              <div className="space-y-3">
                 <div className="flex items-center justify-center gap-2 text-xs font-semibold text-coffee-700 bg-coffee-50 py-1.5 px-3 rounded-full mx-auto w-fit">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Menunggu Pembayaran Pelanggan...
+                  Menunggu konfirmasi kasir
                 </div>
 
-                <div className="w-48 h-48 mx-auto bg-white border-2 border-zinc-900 rounded-xl p-3 flex flex-col items-center justify-center shadow-sm">
-                  <div className="text-[10px] font-bold text-zinc-900 uppercase tracking-widest mb-1">
-                    PANASEA QRIS
-                  </div>
-                  <QrCode className="w-32 h-32 text-zinc-900" />
-                  <div className="text-[9px] text-zinc-500 font-mono mt-1">
-                    {order.orderNumber}
-                  </div>
+                <div>
+                  <p className="text-xs text-ink-muted">Pindai lalu masukkan nominal</p>
+                  <p className="text-2xl font-bold tabular-nums text-ink">{formatRupiah(grandTotal)}</p>
+                  <StoreQr />
+                  <p className="font-semibold text-ink">kedai kopi panasea</p>
+                  <p className="text-xs text-ink-muted">{order.orderNumber}</p>
                 </div>
-
-                <p className="text-xs text-ink-muted">
-                  Pelanggan dapat memindai QRIS melalui BCA, GoPay, OVO, Dana, ShopeePay, dll.
-                </p>
-
-                <div className="grid grid-cols-2 gap-2 pt-2">
+                <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-cream p-3 text-left text-sm text-ink">
+                  <input type="checkbox" checked={verified} disabled={isSubmitting}
+                    onChange={e => setVerified(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-coffee-700" />
+                  <span>Saya sudah cek di aplikasi merchant. Dana {formatRupiah(grandTotal)} untuk pesanan ini sudah masuk.</span>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
                   <Button
                     variant="secondary"
                     onClick={handleCancelQris}
                     disabled={isSubmitting}
-                    className="text-xs"
+                    className="h-auto min-h-11 px-2 text-xs"
                   >
                     <X className="w-3.5 h-3.5 mr-1" />
                     Batalkan QRIS
                   </Button>
                   <Button
                     onClick={handleConfirmQris}
-                    disabled={isSubmitting}
-                    className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                    disabled={!verified || isSubmitting}
+                    className="h-auto min-h-11 px-2 text-xs bg-emerald-700 hover:bg-emerald-700 text-white"
                   >
                     <Check className="w-3.5 h-3.5 mr-1" />
                     Konfirmasi Lunas
@@ -377,26 +368,29 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
         )}
 
         {/* Modal Actions */}
-        <div className="flex justify-end gap-2 pt-3 border-t border-border">
-          <Button variant="secondary" onClick={onClose} disabled={isSubmitting}>
-            Tutup
-          </Button>
-
-          {paymentMethod === "CASH" && (
-            <Button
-              onClick={handleProcessCash}
-              disabled={isSubmitting || isInsufficient}
-              className="min-w-[140px]"
-            >
-              {isSubmitting ? (
-                <Loader2 className="w-4 h-4 animate-spin mr-2" />
-              ) : (
-                <Check className="w-4 h-4 mr-1.5" />
-              )}
-              Selesaikan Bayar
+        {!qrPaymentId && (
+          <div className="flex justify-end gap-2 pt-3 border-t border-border">
+            <Button variant="secondary" onClick={close} disabled={isSubmitting}>
+              Tutup
             </Button>
-          )}
-        </div>
+
+            {paymentMethod === "CASH" && (
+              <Button
+                onClick={handleProcessCash}
+                disabled={isSubmitting || isInsufficient}
+                className="min-w-[140px]"
+              >
+                {isSubmitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                ) : (
+                  <Check className="w-4 h-4 mr-1.5" />
+                )}
+                Selesaikan Bayar
+              </Button>
+            )}
+          </div>
+        )}
+
       </div>
     </Modal>
   );

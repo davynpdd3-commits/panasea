@@ -15,25 +15,10 @@ const CardContent = ({children, className}: {children: React.ReactNode; classNam
 );
 import { Warehouse } from "lucide-react";
 
-interface Ingredient {
-  id: string;
-  name: string;
-  currentStock: number;
-  minimumStock: number;
-  unit: { symbol: string };
-  isLow: boolean;
-  isActive: boolean;
-}
+export type InventorySummary = { total: number; safe: number; low: number; empty: number };
 
-interface Props {
-  items: Ingredient[];
-}
-
-export function InventorySummaryCards({ items }: Props) {
-  const total = items.length;
-  const safe = items.filter((i) => i.currentStock > i.minimumStock && i.isActive).length;
-  const low = items.filter((i) => i.isLow && i.isActive).length;
-  const empty = items.filter((i) => i.currentStock === 0 && i.isActive).length;
+export function InventorySummaryCards({ summary }: { summary?: InventorySummary }) {
+  const { total, safe, low, empty } = summary ?? { total: "–", safe: "–", low: "–", empty: "–" };
 
   const cards = [
     { title: "Total Bahan", value: total, icon: Warehouse },
@@ -43,14 +28,14 @@ export function InventorySummaryCards({ items }: Props) {
   ];
 
   return (
-    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-6">
+    <div className="grid gap-3 grid-cols-2 lg:grid-cols-4 mb-6">
       {cards.map((c) => (
-        <Card key={c.title} className="bg-terracotta-100 border-terracotta-200">
-          <CardHeader className="flex flex-row items-center justify-between p-4">
+        <Card key={c.title} className="bg-surface border-border">
+          <CardHeader className="flex flex-row items-center justify-between gap-1">
             <CardTitle className="text-sm font-medium text-terracotta-900">{c.title}</CardTitle>
             <c.icon className="h-5 w-5 text-terracotta-600" />
           </CardHeader>
-          <CardContent className="p-4 pt-0">
+          <CardContent className="pt-2">
             <p className="text-2xl font-bold text-terracotta-950">{c.value}</p>
           </CardContent>
         </Card>

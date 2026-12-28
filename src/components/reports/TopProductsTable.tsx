@@ -64,7 +64,7 @@ export default function TopProductsTable({ products }: TopProductsTableProps) {
               <th className="py-3 px-4 text-center w-16">#</th>
               <th className="py-3 px-4">Nama Produk</th>
               <th className="py-3 px-4 text-right">Kuantitas</th>
-              <th className="py-3 px-4 text-right">Total Pendapatan</th>
+              <th className="py-3 px-4 text-right">Penjualan sebelum diskon</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/60">

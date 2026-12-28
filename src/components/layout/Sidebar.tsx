@@ -1,109 +1,149 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import {
-  LayoutDashboard,
-  ShoppingCart,
-  Receipt,
-  Coffee,
-  Boxes,
-  ChefHat,
-  Users,
-  BarChart3,
-  UserCog,
-  Settings,
+  LayoutGrid, Store, ReceiptText, Coffee, Boxes, ChefHat, Users, ChartNoAxesColumn,
+  ContactRound, Settings2, ChevronLeft, ChevronRight, X, Search, Moon, Sun, LogOut,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Brand } from "./Brand";
+import type { SessionUser } from "@/types";
 
-interface NavItem {
-  label: string;
-  href: string;
-  icon: typeof LayoutDashboard;
-  implemented: boolean;
-  /** If set, the item is only shown to users who hold this permission. */
-  permission?: string;
-}
-
-const navItems: NavItem[] = [
-  { label: "Dashboard", href: "/", icon: LayoutDashboard, implemented: true },
-  { label: "Kasir (POS)", href: "/pos", icon: ShoppingCart, implemented: true, permission: "pos.access" },
-  { label: "Transaksi", href: "/transactions", icon: Receipt, implemented: true, permission: "transactions.view" },
-  { label: "Produk", href: "/products", icon: Coffee, implemented: true, permission: "products.view" },
-  { label: "Inventori", href: "/inventory", icon: Boxes, implemented: true, permission: "inventory.view" },
-  { label: "Resep & HPP", href: "/recipes", icon: ChefHat, implemented: true, permission: "recipes.view" },
-  { label: "Pelanggan", href: "/customers", icon: Users, implemented: true, permission: "customers.view" },
-  { label: "Laporan", href: "/reports", icon: BarChart3, implemented: true, permission: "reports.view" },
-  { label: "Karyawan", href: "/employees", icon: UserCog, implemented: true, permission: "employees.view" },
-  { label: "Pengaturan", href: "/settings", icon: Settings, implemented: true, permission: "settings.manage" },
+const sections = [
+  { title: "Utama", items: [
+    { label: "Dashboard", href: "/", icon: LayoutGrid, permission: "" },
+    { label: "Kasir", href: "/pos", icon: Store, permission: "pos.access" },
+    { label: "Transaksi", href: "/transactions", icon: ReceiptText, permission: "transactions.view" },
+  ] },
+  { title: "Kelola kedai", items: [
+    { label: "Produk", href: "/products", icon: Coffee, permission: "products.view" },
+    { label: "Inventori", href: "/inventory", icon: Boxes, permission: "inventory.view" },
+    { label: "Resep & HPP", href: "/recipes", icon: ChefHat, permission: "recipes.view" },
+    { label: "Pelanggan", href: "/customers", icon: Users, permission: "customers.view" },
+    { label: "Karyawan", href: "/employees", icon: ContactRound, permission: "employees.view" },
+  ] },
+  { title: "Manajemen", items: [
+    { label: "Laporan", href: "/reports", icon: ChartNoAxesColumn, permission: "reports.view" },
+    { label: "Pengaturan", href: "/settings", icon: Settings2, permission: "settings.manage" },
+  ] },
 ];
 
-interface SidebarProps {
-  className?: string;
+interface Props {
+  user: SessionUser;
+  mini: boolean;
+  dark: boolean;
+  changeTheme: () => void;
+  onToggle: () => void;
   onNavigate?: () => void;
-  permissions?: string[];
 }
 
-export function Sidebar({ className, onNavigate, permissions = [] }: SidebarProps) {
-  const pathname = usePathname();
-
-  const visibleItems = navItems.filter(
-    (item) => !item.permission || permissions.includes(item.permission)
-  );
-
+export function Sidebar({ user, mini, dark, changeTheme, onToggle, onNavigate }: Props) {
+  const path = usePathname();
+  const router = useRouter();
+  const reduced = useReducedMotion();
+  const input = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const [tip, setTip] = useState({ label: "", y: 0 });
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const visible = sections.map(group => ({ ...group, items: group.items.filter(item =>
+    (!item.permission || user.permissions.includes(item.permission)) &&
+    (item.label + " " + item.href).toLowerCase().includes(query.trim().toLowerCase())
+  ) })).filter(group => group.items.length);
+  function reset() {
+    setQuery("");
+    setTip({ label: "", y: 0 });
+    onNavigate?.();
+  }
+  function toggle() {
+    setQuery("");
+    setTip({ label: "", y: 0 });
+    onToggle();
+  }
+  function hint(label: string) {
+    const show = (e: React.SyntheticEvent<HTMLElement>) => {
+      const box = e.currentTarget.getBoundingClientRect();
+      if (mini) setTip({ label, y: box.top + box.height / 2 });
+    };
+    const hide = () => setTip({ label: "", y: 0 });
+    return { onFocus: show, onMouseEnter: show, onBlur: hide, onMouseLeave: hide };
+  }
+  async function logout() {
+    setLoggingOut(true);
+    try {
+      const res = await fetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok) throw new Error();
+      window.location.replace("/login");
+    } catch {
+      setLoggingOut(false);
+      setFailed(true);
+    }
+  }
   return (
-    <nav
-      className={cn("flex h-full flex-col bg-coffee-700 text-coffee-50", className)}
-      aria-label="Navigasi utama"
-    >
-      <div className="flex h-16 items-center gap-2 px-5">
-        <span className="font-display text-lg tracking-tight text-surface">
-          PANASEA
-        </span>
-      </div>
-
-      <ul className="flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
-        {visibleItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-
-          if (!item.implemented) {
-            return (
-              <li key={item.href}>
-                <span
-                  className="flex cursor-not-allowed items-center gap-3 rounded px-3 py-2 text-sm text-coffee-300"
-                  aria-disabled="true"
-                >
-                  <Icon className="h-4 w-4" strokeWidth={1.75} />
-                  {item.label}
-                </span>
-              </li>
-            );
-          }
-
-          return (
-            <li key={item.href}>
-              <Link
-                href={item.href}
-                onClick={onNavigate}
-                className={cn(
-                  "flex items-center gap-3 rounded px-3 py-2 text-sm transition-colors",
-                  isActive
-                    ? "bg-coffee-600 text-surface"
-                    : "text-coffee-100 hover:bg-coffee-600/60 hover:text-surface"
-                )}
-              >
-                <Icon className="h-4 w-4" strokeWidth={1.75} />
-                {item.label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-
-      <p className="px-5 py-4 text-xs leading-relaxed text-coffee-300">
-        Modul lainnya menyusul pada batch pengembangan berikutnya.
-      </p>
-    </nav>
+    <>
+      <nav className="glass-nav" aria-label="Navigasi utama" data-lenis-prevent>
+        <button type="button" onClick={toggle} className="rail-toggle"
+          aria-expanded={!mini} aria-label={mini ? "Perluas sidebar" : "Ciutkan sidebar"}>
+          {mini ? <ChevronRight /> : <ChevronLeft />}
+        </button>
+        {onNavigate && !mini && <button className="drawer-close" aria-label="Tutup menu navigasi" onClick={reset}><X /></button>}
+        <Link href="/" onClick={reset} className="rail-brand" aria-label="Panasea Coffee">
+          <Brand className="rail-mark" />
+          {!mini && <span>Panasea<small>Coffee</small></span>}
+        </Link>
+        {mini ? (
+          <button className="rail-row" {...hint("Cari halaman")} aria-label="Cari halaman" onClick={() => {
+            toggle(); requestAnimationFrame(() => input.current?.focus());
+          }}><Search /></button>
+        ) : (
+          <label className="rail-search">
+            <Search /><input ref={input} aria-label="Cari halaman" placeholder="Cari halaman" value={query}
+              onChange={e => setQuery(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === "Escape" && query) { e.preventDefault(); setQuery(""); }
+                if (e.key === "Enter" && visible[0]?.items[0]) { router.push(visible[0].items[0].href); reset(); }
+              }} />
+            {query ? <button aria-label="Hapus pencarian" onClick={() => setQuery("")}><X /></button> : <kbd>Ctrl K</kbd>}
+          </label>
+        )}
+        <div className="rail-links" onScroll={() => tip.label && setTip({ label: "", y: 0 })}>
+          {visible.map(({ title, items }) => (
+            <section key={title} aria-label={title}>
+              <div className="rail-caption">{mini ? "" : title}</div>
+              {items.map(({ href, icon: Icon, label }) => {
+                const active = path === href || path.startsWith(href + "/");
+                return (
+                  <Link {...hint(label)} key={href} aria-label={label} href={href} onClick={reset}
+                    aria-current={active ? "page" : undefined} className="rail-row">
+                    {active && <motion.span className="rail-current" layoutId={onNavigate ? "drawer" : "rail"}
+                      transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 440, damping: 39 }} />}
+                    <Icon />{!mini && <span>{label}</span>}
+                  </Link>
+                );
+              })}
+            </section>
+          ))}
+          {!visible.length && <p className="p-3 text-sm" role="status">Halaman tidak ditemukan.</p>}
+        </div>
+        <button className="rail-row theme-row" role="switch" aria-checked={dark} aria-label="Mode gelap"
+          {...hint(dark ? "Mode terang" : "Mode gelap")} onClick={changeTheme}>
+          {dark ? <Moon /> : <Sun />}
+          {!mini && <><span>Mode gelap</span><span className="rail-switch" /></>}
+        </button>
+        <div className="rail-user">
+          {!mini && <><span className="avatar">{user.name.slice(0, 1)}</span>
+            <div className="min-w-0 flex-1"><p className="truncate font-semibold">{user.name}</p>
+              <p className="truncate text-xs opacity-80">{user.role === "OWNER" ? "Pemilik" : user.role === "CASHIER" ? "Kasir" : user.role}</p>
+            </div></>}
+          {mini ? <button className="avatar" aria-label="Buka profil dan menu keluar"
+            {...hint(user.name)} onClick={toggle}>{user.name.slice(0,1)}</button> :
+          <button disabled={loggingOut} className="rail-row" {...hint("Keluar")} aria-label="Keluar" onClick={logout}><LogOut /></button>}
+        </div>
+        {failed && <p role="alert" className="text-center text-xs">Gagal keluar. Coba lagi.</p>}
+      </nav>
+      {mini && tip.label && <span className="rail-tip" style={{ top: tip.y }}>{tip.label}</span>}
+    </>
   );
 }

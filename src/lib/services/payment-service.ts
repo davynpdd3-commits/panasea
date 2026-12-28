@@ -22,14 +22,15 @@ export interface QrisPaymentInput {
 export interface ConfirmQrisInput {
   paymentId: string;
   confirmedById: string;
+  verifiedAmount: number;
 }
 
 // ─── Helpers ────────────────────────────────────
 
 /** Fetch a payable order with full includes, or throw. */
-async function getPayableOrder(orderId: string) {
+async function getPayableOrder(orderId: string, cashierId: string) {
   const order = await db.order.findUnique({
-    where: { id: orderId },
+    where: { id: orderId, cashierId },
     include: {
       payment: true,
       items: {
@@ -80,13 +81,14 @@ function recalculateOrderTotal(order: {
   const serviceCharge = Math.max(0, order.serviceCharge || 0);
   const grandTotal = Math.max(0, subtotal - discount + tax + serviceCharge);
 
+  if (grandTotal === 0) throw new ValidationError("Total Rp0. Periksa harga dan diskon.");
   return { subtotal, discount, grandTotal, tax, serviceCharge };
 }
 
 // ─── Cash Payment (atomic) ──────────────────────
 
 export async function processCashPayment(input: CashPaymentInput) {
-  const order = await getPayableOrder(input.orderId);
+  const order = await getPayableOrder(input.orderId, input.cashierId);
 
   // Recalculate total server-side
   const { subtotal, discount, grandTotal, tax, serviceCharge } = recalculateOrderTotal(order);
@@ -103,13 +105,11 @@ export async function processCashPayment(input: CashPaymentInput) {
 
   // Atomic: deduct inventory + create payment + complete order
   const result = await db.$transaction(async (tx) => {
-    // Cancel any existing PENDING payment (e.g. abandoned QRIS)
-    if (order.payment && order.payment.status === "PENDING") {
-      await tx.payment.update({
-        where: { id: order.payment.id },
-        data: { status: "CANCELLED" },
-      });
-    }
+    const claimed = await tx.order.updateMany({
+      where: { id: order.id, updatedAt: order.updatedAt, status: order.status },
+      data: { status: "COMPLETED" },
+    });
+    if (!claimed.count) throw new ConflictError("Pesanan sudah berubah. Muat ulang sebelum membayar.");
 
     // Deduct inventory based on order items using recipe system FIRST inside transaction
     await deductInventoryForOrderInTx(tx, order.id, order.items.map(item => ({
@@ -132,9 +132,7 @@ export async function processCashPayment(input: CashPaymentInput) {
       }
     }
 
-    const payment = await tx.payment.create({
-      data: {
-        orderId: order.id,
+    const cash = {
         paymentMethod: "CASH",
         status: "PAID",
         amount: grandTotal,
@@ -142,8 +140,10 @@ export async function processCashPayment(input: CashPaymentInput) {
         changeAmount,
         paidAt: now,
         createdById: input.cashierId,
-      },
-    });
+    };
+    const payment = order.payment
+      ? await tx.payment.update({ where: { id: order.payment.id, status: {not: "PAID"} }, data: cash })
+      : await tx.payment.create({ data: { ...cash, orderId: order.id } });
 
     // Mark order completed
     const updatedOrder = await tx.order.update({
@@ -179,53 +179,30 @@ export async function processCashPayment(input: CashPaymentInput) {
 // ─── QRIS Initiate (create PENDING payment) ─────
 
 export async function initiateQrisPayment(input: QrisPaymentInput) {
-  const order = await getPayableOrder(input.orderId);
+  const order = await getPayableOrder(input.orderId, input.cashierId);
   const { subtotal, discount, grandTotal, tax, serviceCharge } = recalculateOrderTotal(order);
 
-  // Cancel any existing PENDING payment
-  if (order.payment && order.payment.status === "PENDING") {
-    await db.payment.update({
-      where: { id: order.payment.id },
-      data: { status: "CANCELLED" },
+  return db.$transaction(async tx => {
+    const claimed = await tx.order.updateMany({
+      where: { id: order.id, updatedAt: order.updatedAt, status: order.status },
+      data: { status: "OPEN", subtotal, discount, tax, serviceCharge, grandTotal },
     });
-  }
-
-  // Re-check: if an existing PAID payment exists after the cancel check
-  if (order.payment && order.payment.status === "PAID") {
-    throw new ConflictError("Pesanan sudah memiliki pembayaran yang berhasil.");
-  }
-
-  const payment = await db.payment.create({
-    data: {
-      orderId: order.id,
-      paymentMethod: "QRIS",
-      status: "PENDING",
-      amount: grandTotal,
-      createdById: input.cashierId,
-    },
+    if (!claimed.count) throw new ConflictError("Pesanan sudah berubah. Muat ulang sebelum membayar.");
+    const data = {
+      paymentMethod: "QRIS", status: "PENDING", amount: grandTotal, createdById: input.cashierId,
+    };
+    const payment = order.payment
+      ? await tx.payment.update({ where: { id: order.payment.id, status: {not: "PAID"} }, data })
+      : await tx.payment.create({ data: { ...data, orderId: order.id } });
+    return { payment, order: await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { customer: true, payment: true, items: { include: { addons: true } } } }) };
   });
-
-  // Move order to OPEN so it's clear a payment is in progress
-  await db.order.update({
-    where: { id: order.id },
-    data: {
-      status: "OPEN",
-      subtotal,
-      discount,
-      tax,
-      serviceCharge,
-      grandTotal,
-    },
-  });
-
-  return { payment, order: { ...order, status: "OPEN", grandTotal, subtotal, discount } };
 }
 
 // ─── QRIS Confirm (atomic) ──────────────────────
 
 export async function confirmQrisPayment(input: ConfirmQrisInput) {
   const payment = await db.payment.findUnique({
-    where: { id: input.paymentId },
+    where: { id: input.paymentId, createdById: input.confirmedById },
     include: {
       order: {
         include: {
@@ -249,15 +226,23 @@ export async function confirmQrisPayment(input: ConfirmQrisInput) {
   if (payment.status !== "PENDING") {
     throw new ConflictError(`Pembayaran dengan status "${payment.status}" tidak dapat dikonfirmasi.`);
   }
-  if (payment.order.status === "COMPLETED") {
-    throw new ConflictError("Pesanan sudah selesai.");
+  if (payment.amount !== input.verifiedAmount || payment.order.grandTotal !== payment.amount) {
+    throw new ConflictError("Nominal berubah. Periksa kembali pesanan dan dana yang masuk.");
+  }
+  if (payment.order.status !== "OPEN" || payment.paymentMethod !== "QRIS") {
+    throw new ConflictError("Pesanan tidak lagi menunggu QRIS.");
   }
 
   const now = new Date();
 
   const result = await db.$transaction(async (tx) => {
+    const claimed = await tx.order.updateMany({
+      where: { id: payment.orderId, status: "OPEN" },
+      data: { status: "COMPLETED" },
+    });
+    if (!claimed.count) throw new ConflictError("Pesanan sudah berubah.");
     const updatedPayment = await tx.payment.update({
-      where: { id: payment.id },
+      where: { id: payment.id, status: "PENDING", updatedAt: payment.updatedAt },
       data: {
         status: "PAID",
         paidAt: now,
@@ -311,9 +296,9 @@ export async function confirmQrisPayment(input: ConfirmQrisInput) {
 
 // ─── Cancel QRIS (from PENDING) ─────────────────
 
-export async function cancelQrisPayment(paymentId: string) {
+export async function cancelQrisPayment(paymentId: string, cashierId: string) {
   const payment = await db.payment.findUnique({
-    where: { id: paymentId },
+    where: { id: paymentId, createdById: cashierId },
   });
 
   if (!payment) throw new NotFoundError("Pembayaran");
@@ -323,15 +308,15 @@ export async function cancelQrisPayment(paymentId: string) {
   }
 
   const result = await db.$transaction(async (tx) => {
-    const updatedPayment = await tx.payment.update({
-      where: { id: paymentId },
-      data: { status: "CANCELLED" },
+    const claimed = await tx.order.updateMany({
+      where: { id: payment.orderId, status: "OPEN" },
+      data: { status: "OPEN" },
     });
-
-    // Revert order to DRAFT so cashier can pick another method
-    await tx.order.update({
-      where: { id: payment.orderId },
-      data: { status: "DRAFT" },
+    if (!claimed.count) throw new ConflictError("Pesanan sudah berubah.");
+    const updatedPayment = await tx.payment.update({
+      where: { id: paymentId, status: "PENDING", updatedAt: payment.updatedAt },
+      data: { status: "CANCELLED" },
+      include: { order: { include: { customer: true, items: { include: { addons: true } } } } },
     });
 
     return updatedPayment;

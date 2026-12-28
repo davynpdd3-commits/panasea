@@ -32,13 +32,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-[100] flex flex-col gap-2">
+      <div className="pointer-events-none fixed top-2 right-3 max-w-[calc(100vw-1.5rem)] sm:max-w-sm z-[100] flex flex-col gap-2">
         {toasts.map((toast) => (
           <div
             key={toast.id}
             role="status"
             className={cn(
-              "pointer-events-auto flex items-center gap-2 rounded-md border px-4 py-3 text-sm shadow-elevated",
+              "pointer-events-none flex items-center gap-2 rounded-md border px-4 py-3 text-sm shadow-elevated",
               toast.tone === "success"
                 ? "border-success/30 bg-surface text-ink"
                 : "border-danger/30 bg-surface text-ink"

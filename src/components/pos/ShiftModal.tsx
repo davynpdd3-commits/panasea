@@ -21,10 +21,11 @@ import {
 } from "lucide-react";
 
 interface OpenShiftModalProps {
+  onClose: () => void;
   onSuccess: (shift: any) => void;
 }
 
-export function OpenShiftModal({ onSuccess }: OpenShiftModalProps) {
+export function OpenShiftModal({ onSuccess, onClose }: OpenShiftModalProps) {
   const { showToast } = useToast();
   const [openingCashInput, setOpeningCashInput] = useState<string>("200000");
   const [openingCash, setOpeningCash] = useState<number>(200000);
@@ -66,7 +67,7 @@ export function OpenShiftModal({ onSuccess }: OpenShiftModalProps) {
   };
 
   return (
-    <Modal open={true} onClose={() => {}} title="Buka Shift Kasir (Opening Cash)">
+    <Modal open={true} onClose={() => { if (!isSubmitting) onClose(); }} title="Buka Shift Kasir (Opening Cash)">
       <form onSubmit={handleOpenShift} className="space-y-5">
         <div className="bg-coffee-50 border border-coffee-200 rounded-xl p-4 text-center">
           <div className="w-12 h-12 rounded-full bg-coffee-100 text-coffee-700 flex items-center justify-center mx-auto mb-2">
@@ -214,7 +215,7 @@ export function CloseShiftModal({ shiftSummary, onClose, onSuccess }: CloseShift
           <div className="flex justify-between text-ink-subtle">
             <span>Waktu Buka Shift:</span>
             <span className="text-ink">
-              {new Date(shiftSummary?.openedAt).toLocaleString("id-ID", {
+              {new Date(shiftSummary?.openedAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta",
                 day: "2-digit",
                 month: "short",
                 hour: "2-digit",
