@@ -1,36 +1,30 @@
 import { z } from 'zod';
 
-// Helper: treat empty/whitespace-only string as undefined, then validate format
-const optionalEmail = z
-  .string()
-  .trim()
-  .transform((v) => (v === '' ? undefined : v))
-  .pipe(z.string().email({ message: 'Format email tidak valid' }).optional());
-
-const optionalUrl = z
-  .string()
-  .trim()
-  .transform((v) => (v === '' ? undefined : v))
-  .pipe(z.string().url({ message: 'Format URL tidak valid' }).optional());
+// Empty strings clear saved values. Omitted fields leave existing values untouched.
+// Accept the normalized values again when the API validates the JSON payload.
+const optionalContact = (format: z.ZodString) =>
+  z.string().trim().nullish()
+    .transform(value => value === '' ? null : value)
+    .pipe(format.nullish());
 
 export const settingsSchema = z.object({
   name: z.string().trim().optional(),
   address: z.string().trim().optional(),
   phone: z.string().trim().optional(),
-  email: optionalEmail,
-  logoUrl: optionalUrl,
-  currency: z.string().trim().default('IDR'),
+  email: optionalContact(z.string().email('Format email tidak valid')),
+  logoUrl: optionalContact(z.string().url('Format URL logo tidak valid')),
+  currency: z.string().trim().optional(),
   // coerce handles Prisma Decimal objects and numeric strings from form input
   taxRate: z.coerce
     .number()
     .min(0, { message: 'Tarif pajak tidak boleh negatif' })
-    .optional()
-    .default(0),
+    .max(100, 'Persentase maksimum 100%')
+    .optional(),
   serviceCharge: z.coerce
     .number()
     .min(0, { message: 'Service charge tidak boleh negatif' })
-    .optional()
-    .default(0),
+    .max(100, 'Persentase maksimum 100%')
+    .optional(),
   receiptHeader: z.string().trim().optional(),
   receiptFooter: z.string().trim().optional(),
   printerName: z.string().trim().optional(),

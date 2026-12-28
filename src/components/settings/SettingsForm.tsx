@@ -64,6 +64,7 @@ export default function SettingsForm() {
   const { showToast } = useToast();
   const [form, setForm] = useState<FormState>(defaultForm);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -71,18 +72,18 @@ export default function SettingsForm() {
   useEffect(() => {
     async function fetchSettings() {
       try {
-        const res = await fetch("/api/settings");
-        if (!res.ok) throw new Error("Gagal memuat pengaturan toko");
+        const res = await fetch("/api/settings", { cache: "no-store" });
+        if (!res.ok) throw new Error((await res.json().catch(() => null))?.error?.message ?? "Gagal memuat pengaturan toko.");
         const data = await res.json();
         setForm(normalizeApiToForm(data));
       } catch (err) {
-        showToast((err as Error).message, "error");
+        setLoadError((err as Error).message);
       } finally {
         setLoading(false);
       }
     }
     fetchSettings();
-  }, [showToast]);
+  }, []);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
@@ -95,24 +96,11 @@ export default function SettingsForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setSaving(true);
     setFieldErrors({});
 
-    // Build payload: numeric fields coerced by schema, empty strings handled via transforms
-    const payload = {
-      name: form.name,
-      address: form.address,
-      phone: form.phone,
-      email: form.email,           // empty → undefined via schema transform
-      logoUrl: form.logoUrl,       // empty → undefined via schema transform
-      currency: form.currency || "IDR",
-      taxRate: form.taxRate === "" ? 0 : Number(form.taxRate),
-      serviceCharge: form.serviceCharge === "" ? 0 : Number(form.serviceCharge),
-      receiptHeader: form.receiptHeader,
-      receiptFooter: form.receiptFooter,
-      printerName: form.printerName,
-      timezone: form.timezone,
-    };
+    const payload = { ...form, currency: form.currency.trim() || "IDR" };
 
     const parseResult = settingsSchema.safeParse(payload);
     if (!parseResult.success) {
@@ -135,8 +123,13 @@ export default function SettingsForm() {
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        showToast(errData?.message ?? "Gagal menyimpan pengaturan.", "error");
-        setSaving(false);
+        const fields: Record<string, string[]> = errData?.error?.details?.fieldErrors ?? {};
+        const errors: Record<string, string> = {};
+        for (const [field, messages] of Object.entries(fields)) {
+          if (messages[0]) errors[field] = messages[0];
+        }
+        setFieldErrors(errors);
+        showToast(errData?.error?.message ?? "Gagal menyimpan pengaturan.", "error");
         return;
       }
       const updated = await res.json();
@@ -149,6 +142,15 @@ export default function SettingsForm() {
     }
   };
 
+  if (loadError) {
+    return (
+      <div role="alert" className="space-y-3">
+        <p>{loadError}</p>
+        <Button onClick={() => window.location.reload()}>Muat ulang pengaturan</Button>
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-16 text-ink-muted">
@@ -159,7 +161,8 @@ export default function SettingsForm() {
   }
 
   return (
-    <form className="max-w-4xl space-y-8" onSubmit={handleSubmit}>
+    <form className="max-w-4xl" onSubmit={handleSubmit}>
+      <fieldset disabled={saving} className="min-w-0 space-y-8">
       {/* 1. Profil & Kontak Toko */}
       <div className="bg-surface rounded-xl border border-border p-6 shadow-sm space-y-5">
         <div className="flex items-center gap-2.5 pb-3 border-b border-border text-ink">
@@ -245,7 +248,7 @@ export default function SettingsForm() {
             id="taxRate"
             name="taxRate"
             type="number"
-            step="0.1"
+            step="any"
             min="0"
             max="100"
             value={form.taxRate}
@@ -257,7 +260,7 @@ export default function SettingsForm() {
             id="serviceCharge"
             name="serviceCharge"
             type="number"
-            step="0.1"
+            step="any"
             min="0"
             max="100"
             value={form.serviceCharge}
@@ -352,6 +355,7 @@ export default function SettingsForm() {
           )}
         </Button>
       </div>
+      </fieldset>
     </form>
   );
 }
