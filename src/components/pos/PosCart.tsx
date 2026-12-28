@@ -76,6 +76,31 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
   const [currentOrderForPayment, setCurrentOrderForPayment] = useState<any | null>(null);
   const [receiptOrder, setReceiptOrder] = useState<any | null>(null);
 
+  const activeTicket = heldOrders.find(o => o.id === heldOrderId);
+  const availableOrders = heldOrders.filter(o => o.id !== heldOrderId);
+
+  function remember(ticket: any) {
+    setHeldOrders(prev => [ticket, ...prev.filter(o => o.id !== ticket.id)]);
+  }
+
+  async function resetTicket() {
+    setIsSubmitting(true);
+    try {
+      if (heldOrderId) {
+        await apiRequest("/api/orders/" + heldOrderId, {
+          method: "PATCH", body: JSON.stringify({ status: "CANCELLED", expectedUpdatedAt: activeTicket?.updatedAt }),
+        });
+        setHeldOrders(prev => prev.filter(o => o.id !== heldOrderId));
+      }
+      clearCart();
+      setShowConfirmCancel(false);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Gagal membatalkan pesanan.", "error");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
   // Refresh active shift
   const refreshActiveShift = async () => {
     try {
@@ -101,6 +126,8 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
     try {
       const orderPayload = {
         status: "OPEN" as const,
+        existingOrderId: heldOrderId ?? undefined,
+        expectedUpdatedAt: activeTicket?.updatedAt,
         customerId: selectedCustomer?.id || null,
         discountType: discount?.type,
         discountValue: discount?.value,
@@ -120,6 +147,8 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
         body: JSON.stringify(orderPayload),
       });
 
+      remember(createdOrder);
+      setHeldOrderId(createdOrder.id);
       setCurrentOrderForPayment(createdOrder);
       setShowPaymentModal(true);
     } catch (e: any) {
@@ -137,6 +166,8 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
     try {
       const orderPayload = {
         status: "HELD" as const,
+        existingOrderId: heldOrderId ?? undefined,
+        expectedUpdatedAt: activeTicket?.updatedAt,
         customerId: selectedCustomer?.id || null,
         discountType: discount?.type,
         discountValue: discount?.value,
@@ -156,7 +187,7 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
         body: JSON.stringify(orderPayload),
       });
 
-      setHeldOrders((prev) => [created, ...prev]);
+      remember(created);
       clearCart();
       showToast(`Pesanan ${created.orderNumber} berhasil disimpan ke daftar tertunda.`, "success");
     } catch (e: any) {
@@ -168,6 +199,22 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
 
   // Resume a held order back into the cart
   const handleResumeHeldOrder = (orderToResume: any) => {
+    if (cart.length) {
+      showToast("Simpan atau batalkan pesanan saat ini terlebih dahulu.", "error");
+      return;
+    }
+    if (orderToResume.payment?.status === "PENDING") {
+      setShowHeldOrdersModal(false);
+      setHeldOrderId(orderToResume.id);
+      setCurrentOrderForPayment(orderToResume);
+      setShowPaymentModal(true);
+    }
+    if (orderToResume.payment?.status !== "PENDING" && orderToResume.items.some((i: any) => !getProduct(i.productId) ||
+        (i.variantId && !getVariant(i.productId, i.variantId)) ||
+        i.addons.some((a: any) => !getAddon(a.addonId)))) {
+      showToast("Ada menu yang sudah tidak tersedia. Periksa produk dan variannya.", "error");
+      return;
+    }
     clearCart();
     setHeldOrderId(orderToResume.id);
 
@@ -189,11 +236,11 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
       setDiscount({
         type: "FIXED",
         value: orderToResume.discount,
-        reason: orderToResume.notes || "Diskon Tersimpan",
+        reason: orderToResume.notes?.match(/^\[Diskon: (.*?)\]/)?.[1],
       });
     }
 
-    setHeldOrders((prev) => prev.filter((o) => o.id !== orderToResume.id));
+
     setShowHeldOrdersModal(false);
     showToast(`Pesanan ${orderToResume.orderNumber} dimuat ke keranjang.`, "success");
   };
@@ -203,6 +250,7 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
     setShowPaymentModal(false);
     setCurrentOrderForPayment(null);
     clearCart();
+    setHeldOrders(prev => prev.filter(o => o.id !== completedOrder.id));
     setReceiptOrder(completedOrder);
     refreshActiveShift();
   };
@@ -215,6 +263,7 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
 
   return (
     <div className="flex h-full flex-col relative bg-surface">
+      {isSubmitting && <div className="fixed inset-0 z-[60] cursor-wait bg-black/10" aria-label="Memproses pesanan" />}
       {/* Header */}
       <div className="p-4 border-b border-border bg-surface shrink-0">
         <div className="flex items-center justify-between">
@@ -228,13 +277,13 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
           </div>
 
           <div className="flex items-center gap-2">
-            {heldOrders.length > 0 && (
+            {availableOrders.length > 0 && (
               <button
-                onClick={() => setShowHeldOrdersModal(true)}
+                disabled={cart.length > 0} title={cart.length ? "Simpan pesanan saat ini terlebih dahulu" : "Pesanan tertunda"} onClick={() => setShowHeldOrdersModal(true)}
                 className="text-xs text-coffee-700 bg-coffee-50 hover:bg-coffee-100 border border-coffee-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 font-medium transition-colors"
               >
                 <Clock className="w-3.5 h-3.5" />
-                <span>{heldOrders.length} Tertunda</span>
+                <span>{availableOrders.length} Tertunda</span>
               </button>
             )}
 
@@ -408,7 +457,8 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
                       type="button"
                       aria-label="Kurangi jumlah" onClick={() => {
                         if (item.quantity <= 1) {
-                          removeCartItem(item.id);
+                          if (heldOrderId && cart.length === 1) setShowConfirmCancel(true);
+                          else removeCartItem(item.id);
                         } else {
                           updateCartItem(item.id, { quantity: item.quantity - 1 });
                         }
@@ -433,7 +483,7 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
 
                   <button
                     type="button"
-                    aria-label="Hapus item" onClick={() => removeCartItem(item.id)}
+                    aria-label="Hapus item" onClick={() => heldOrderId && cart.length === 1 ? setShowConfirmCancel(true) : removeCartItem(item.id)}
                     className="p-1.5 text-ink-subtle hover:text-warning hover:bg-red-50 rounded-lg transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -447,7 +497,7 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
 
       {/* Cart Summary & Checkout Footer */}
       <div className="bg-surface p-4 border-t border-border shrink-0 shadow-[0_-4px_16px_rgba(0,0,0,0.03)] space-y-3">
-        {/* Discount Button / Active Discount Banner */}
+        {cart.length > 0 && cartTotal === 0 && <p role="alert" className="text-xs text-danger">Total Rp0. Periksa harga dan diskon sebelum pembayaran.</p>}
         {discount ? (
           <div className="flex items-center justify-between p-2.5 rounded-xl bg-coffee-50 border border-coffee-200">
             <div className="flex items-center gap-2">
@@ -529,7 +579,7 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
 
           <Button
             type="button"
-            disabled={cart.length === 0 || isSubmitting}
+            disabled={cart.length === 0 || isSubmitting || cartTotal === 0}
             onClick={handleStartCheckout}
             className="col-span-2 bg-coffee-600 hover:bg-coffee-700 text-surface flex items-center justify-center gap-2 font-semibold shadow-sm"
           >
@@ -554,6 +604,7 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
       {showPaymentModal && currentOrderForPayment && (
         <PaymentModal
           order={currentOrderForPayment}
+          onTicketChange={remember}
           onClose={() => setShowPaymentModal(false)}
           onSuccess={handlePaymentSuccess}
         />
@@ -577,12 +628,12 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
           title="Daftar Pesanan Tertunda"
         >
           <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
-            {heldOrders.length === 0 ? (
+            {availableOrders.length === 0 ? (
               <div className="text-center py-8 text-ink-muted text-xs">
                 Tidak ada pesanan yang sedang tertunda.
               </div>
             ) : (
-              heldOrders.map((o) => (
+              availableOrders.map((o) => (
                 <div
                   key={o.id}
                   className="p-3.5 rounded-xl border border-border bg-cream/70 flex flex-col gap-2.5"
@@ -636,10 +687,7 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
               </Button>
               <Button
                 variant="danger"
-                onClick={() => {
-                  clearCart();
-                  setShowConfirmCancel(false);
-                }}
+                disabled={isSubmitting} onClick={resetTicket}
               >
                 Ya, Batalkan
               </Button>
@@ -663,8 +711,9 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
         {showOpenShiftModal && (
           <OpenShiftModal
             onSuccess={(shift: any) => {
-              setActiveShift(shift);
+              setActiveShift({ ...shift, expectedCash: shift.openingCash, cashSales: 0, qrisSales: 0 });
               setShowOpenShiftModal(false);
+              refreshActiveShift();
             }}
           />
         )}

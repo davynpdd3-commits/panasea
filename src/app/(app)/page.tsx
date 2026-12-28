@@ -163,7 +163,7 @@ export default async function DashboardPage() {
               </div>
               <div>
                 <p className="text-xl font-bold text-ink tracking-tight">
-                  {lowStockCount === 0 ? "Stok Aman" : `${lowStockCount} Bahan Menipis`}
+                  {lowStockCount === 0 ? "Stok Aman" : `${lowStockCount} Bahan Menipis atau Habis`}
                 </p>
                 {lowStockCount && lowStockCount > 0 ? (
                   <Link

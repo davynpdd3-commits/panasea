@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { formatRupiah } from "@/lib/utils";
 import { apiRequest } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
@@ -79,7 +79,18 @@ export function TransactionsView({ initialData, storeSettings }: TransactionsVie
   // Receipt Modal for selected order
   const [selectedOrderForReceipt, setSelectedOrderForReceipt] = useState<any | null>(null);
 
+  const latest = useRef(0);
+  const [filterError, setFilterError] = useState("");
   const fetchOrders = async (pageNum: number = page) => {
+    const request = ++latest.current;
+    if (startDate && endDate && startDate > endDate) {
+      setFilterError("Tanggal akhir mendahului tanggal awal.");
+      setIsLoading(false);
+      setOrders([]);
+      setTotal(0);
+      return;
+    }
+    setFilterError("");
     setIsLoading(true);
     try {
       const params = new URLSearchParams();
@@ -91,20 +102,25 @@ export function TransactionsView({ initialData, storeSettings }: TransactionsVie
       if (endDate) params.set("to", endDate);
 
       const res = await apiRequest<any>(`/api/orders?${params.toString()}`);
+      if (request !== latest.current) return;
       setOrders(res.items || []);
       setTotal(res.total || 0);
       setPage(res.page || 1);
     } catch (e) {
-      console.error("Error fetching orders:", e);
+      if (request !== latest.current) return;
+      setFilterError("Gagal memuat transaksi. Coba lagi.");
+      setOrders([]);
+      setTotal(0);
     } finally {
-      setIsLoading(false);
+      if (request === latest.current) setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchOrders(1);
+    const timer = setTimeout(() => fetchOrders(1), 240);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, startDate, endDate]);
+  }, [statusFilter, startDate, endDate, searchQuery]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -181,7 +197,7 @@ export function TransactionsView({ initialData, storeSettings }: TransactionsVie
             />
           </div>
 
-          {(startDate || endDate || searchQuery) && (
+          {(startDate || endDate || searchQuery || statusFilter !== "ALL") && (
             <button
               type="button"
               onClick={() => {
@@ -198,6 +214,7 @@ export function TransactionsView({ initialData, storeSettings }: TransactionsVie
         </div>
       </div>
 
+      {filterError && <p role="alert" className="text-sm text-danger">{filterError}</p>}
       {/* Orders Table */}
       <div className="bg-surface rounded-xl border border-border overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
@@ -249,7 +266,7 @@ export function TransactionsView({ initialData, storeSettings }: TransactionsVie
                         {order.orderNumber}
                       </td>
                       <td className="py-3.5 px-4 text-ink-muted whitespace-nowrap text-xs">
-                        {new Date(order.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta",
+                        {new Date(order.payment?.paidAt ?? order.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta",
                           day: "2-digit",
                           month: "short",
                           year: "numeric",

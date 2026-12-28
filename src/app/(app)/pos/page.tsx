@@ -27,6 +27,7 @@ export default async function PosPage() {
           orderBy: { price: "asc" },
         },
         addons: {
+          where: { addon: { isActive: true } },
           include: { addon: true },
         },
       },
@@ -37,9 +38,10 @@ export default async function PosPage() {
       orderBy: { name: "asc" },
     }),
     db.order.findMany({
-      where: { status: "HELD" },
+      where: { cashierId: session.user.id, status: { in: ["HELD", "OPEN", "DRAFT"] } },
       orderBy: { updatedAt: "desc" },
       include: {
+        payment: true,
         customer: true,
         items: {
           include: {

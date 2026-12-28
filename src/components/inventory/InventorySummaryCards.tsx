@@ -15,25 +15,10 @@ const CardContent = ({children, className}: {children: React.ReactNode; classNam
 );
 import { Warehouse } from "lucide-react";
 
-interface Ingredient {
-  id: string;
-  name: string;
-  currentStock: number;
-  minimumStock: number;
-  unit: { symbol: string };
-  isLow: boolean;
-  isActive: boolean;
-}
+export type InventorySummary = { total: number; safe: number; low: number; empty: number };
 
-interface Props {
-  items: Ingredient[];
-}
-
-export function InventorySummaryCards({ items }: Props) {
-  const total = items.length;
-  const safe = items.filter((i) => i.currentStock > i.minimumStock && i.isActive).length;
-  const low = items.filter((i) => i.isLow && i.isActive).length;
-  const empty = items.filter((i) => i.currentStock === 0 && i.isActive).length;
+export function InventorySummaryCards({ summary }: { summary?: InventorySummary }) {
+  const { total, safe, low, empty } = summary ?? { total: "–", safe: "–", low: "–", empty: "–" };
 
   const cards = [
     { title: "Total Bahan", value: total, icon: Warehouse },

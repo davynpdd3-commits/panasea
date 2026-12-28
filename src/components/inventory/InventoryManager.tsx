@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import AddStockModal from "@/components/inventory/AddStockModal";
 
-import { InventorySummaryCards } from "@/components/inventory/InventorySummaryCards";
+import { InventorySummaryCards, type InventorySummary } from "@/components/inventory/InventorySummaryCards";
 
 
 
@@ -96,7 +96,10 @@ export function InventoryManager({ canManage, initialLow }: { canManage: boolean
     return () => clearTimeout(t);
   }, [search]);
 
+  const [summary, setSummary] = useState<InventorySummary>();
+  const latest = React.useRef(0);
   async function load() {
+    const request = ++latest.current;
     setState({ status: "loading" });
     try {
       const params = new URLSearchParams();
@@ -104,9 +107,12 @@ export function InventoryManager({ canManage, initialLow }: { canManage: boolean
       if (status !== "all") params.set("status", status);
       params.set("page", String(page));
       params.set("pageSize", String(pageSize));
-      const data = await apiRequest<{ items: Ingredient[]; total: number }>(`/api/ingredients?${params}`);
+      const data = await apiRequest<{ items: Ingredient[]; total: number; summary: InventorySummary }>(`/api/ingredients?${params}`);
+      if (request !== latest.current) return;
+      setSummary(data.summary);
       setState({ status: "success", items: data.items, total: data.total });
     } catch (err) {
+      if (request !== latest.current) return;
       setState({ status: "error", message: (err as ApiClientError).message });
     }
   }
@@ -154,7 +160,7 @@ export function InventoryManager({ canManage, initialLow }: { canManage: boolean
 
   return (
     <div>
-      <InventorySummaryCards items={state.status === "success" ? state.items : []} />
+      <InventorySummaryCards summary={summary} />
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap gap-3">
           <Input placeholder="Cari bahan baku..." value={search} onChange={(e) => setSearch(e.target.value)} className="w-56" />
@@ -162,7 +168,7 @@ export function InventoryManager({ canManage, initialLow }: { canManage: boolean
             <option value="all">Semua Status</option>
             <option value="active">Aktif</option>
             <option value="inactive">Nonaktif</option>
-            <option value="low">Stok Menipis</option>
+            <option value="low">Menipis atau habis</option>
           </Select>
           <Button variant="secondary" size="sm" onClick={() => { setSearch(""); setStatus("all"); setPage(1); }} disabled={search==="" && status==="all"}>Reset</Button>
         </div>

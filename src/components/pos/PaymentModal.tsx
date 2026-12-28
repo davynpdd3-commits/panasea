@@ -10,20 +10,21 @@ import { Banknote, QrCode, ArrowRight, Check, X, Loader2, AlertCircle } from "lu
 
 interface PaymentModalProps {
   order: any;
+  onTicketChange: (ticket: any) => void;
   onClose: () => void;
   onSuccess: (completedOrder: any) => void;
 }
 
-export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
+export function PaymentModal({ order, onClose, onSuccess, onTicketChange }: PaymentModalProps) {
   const { showToast } = useToast();
-  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "QRIS">("CASH");
+  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "QRIS">(order.payment?.status === "PENDING" ? "QRIS" : "CASH");
   const [cashTendered, setCashTendered] = useState<number>(order.grandTotal);
   const [cashInputString, setCashInputString] = useState<string>(String(order.grandTotal));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // QRIS states
-  const [qrPaymentId, setQrPaymentId] = useState<string | null>(null);
+  const [qrPaymentId, setQrPaymentId] = useState<string | null>(order.payment?.status === "PENDING" ? order.payment.id : null);
   const [qrProcessing, setQrProcessing] = useState(false);
   const [qrPolling, setQrPolling] = useState<NodeJS.Timeout | null>(null);
 
@@ -111,6 +112,7 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
       });
 
       const paymentId = result.payment?.id ?? result.id;
+      onTicketChange(result.order);
       setQrPaymentId(paymentId);
       setQrProcessing(true);
 
@@ -165,10 +167,11 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
     setIsSubmitting(true);
     try {
       if (qrPolling) clearInterval(qrPolling);
-      await apiRequest<any>(`/api/payments/${qrPaymentId}`, {
+      const cancelled = await apiRequest<any>(`/api/payments/${qrPaymentId}`, {
         method: "PATCH",
         body: JSON.stringify({ action: "cancel" }),
       });
+      onTicketChange(cancelled.order);
       setQrPaymentId(null);
       setQrProcessing(false);
       showToast("Sesi pembayaran QRIS dibatalkan.", "success");
@@ -179,8 +182,17 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
     }
   };
 
+  const close = () => {
+    if (isSubmitting) return;
+    if (qrPaymentId) {
+      setErrorMessage("Batalkan QRIS atau konfirmasi pembayaran sebelum menutup.");
+      return;
+    }
+    onClose();
+  };
+
   return (
-    <Modal open={true} onClose={onClose} title="Pembayaran Pesanan">
+    <Modal open={true} onClose={close} title="Pembayaran Pesanan">
       <div className="space-y-5">
         {/* Total Display Header */}
         <div className="bg-coffee-50 border border-coffee-200 rounded-xl p-4 text-center">
@@ -210,6 +222,7 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"
+            disabled={isSubmitting || !!qrPaymentId}
             onClick={() => {
               setPaymentMethod("CASH");
               setErrorMessage(null);
@@ -226,6 +239,7 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
 
           <button
             type="button"
+            disabled={isSubmitting || !!qrPaymentId}
             onClick={() => {
               setPaymentMethod("QRIS");
               setErrorMessage(null);
@@ -318,7 +332,7 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
                   Pembayaran Menggunakan QRIS
                 </h4>
                 <p className="text-xs text-ink-muted max-w-xs mb-4">
-                  Tekan tombol di bawah untuk menampilkan kode QR dan memulai sesi pembayaran.
+                  Gunakan kode QRIS milik toko. Konfirmasi pembayaran secara manual setelah dana diterima.
                 </p>
                 <Button
                   onClick={handleInitiateQris}
@@ -338,18 +352,9 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
                   Menunggu Pembayaran Pelanggan...
                 </div>
 
-                <div className="w-48 h-48 mx-auto bg-white border-2 border-zinc-900 rounded-xl p-3 flex flex-col items-center justify-center shadow-sm">
-                  <div className="text-[10px] font-bold text-zinc-900 uppercase tracking-widest mb-1">
-                    PANASEA QRIS
-                  </div>
-                  <QrCode className="w-32 h-32 text-zinc-900" />
-                  <div className="text-[9px] text-zinc-500 font-mono mt-1">
-                    {order.orderNumber}
-                  </div>
-                </div>
-
-                <p className="text-xs text-ink-muted">
-                  Pelanggan dapat memindai QRIS melalui BCA, GoPay, OVO, Dana, ShopeePay, dll.
+                <p className="font-semibold text-ink">{order.orderNumber} · {formatRupiah(grandTotal)}</p>
+                <p className="text-sm text-ink-muted">
+                  Minta pelanggan memindai QRIS toko. Periksa nominal dan status pembayaran di aplikasi merchant sebelum menekan Konfirmasi Lunas.
                 </p>
 
                 <div className="grid grid-cols-2 gap-2 pt-2">
@@ -378,7 +383,7 @@ export function PaymentModal({ order, onClose, onSuccess }: PaymentModalProps) {
 
         {/* Modal Actions */}
         <div className="flex justify-end gap-2 pt-3 border-t border-border">
-          <Button variant="secondary" onClick={onClose} disabled={isSubmitting}>
+          <Button variant="secondary" onClick={close} disabled={isSubmitting || !!qrPaymentId}>
             Tutup
           </Button>
 

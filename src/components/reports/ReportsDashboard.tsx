@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { ReportResponse } from "@/lib/types/report-types";
 import DateFilter from "@/components/reports/DateFilter";
 import SummaryCard from "@/components/reports/SummaryCard";
@@ -22,15 +22,6 @@ const formatIDR = (value: number) =>
     maximumFractionDigits: 0,
   }).format(value);
 
-// Helper for local date string YYYY-MM-DD (Asia/Jakarta safe)
-function getTodayLocalDate(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
 export default function ReportsDashboard() {
   const [from, setFrom] = useState<string>("");
   const [to, setTo] = useState<string>("");
@@ -38,8 +29,10 @@ export default function ReportsDashboard() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const latest = useRef(0);
   const fetchReport = useCallback(async (fromDate: string, toDate: string) => {
     if (!fromDate || !toDate) return;
+    const request = ++latest.current;
     setLoading(true);
     setError(null);
     try {
@@ -49,20 +42,14 @@ export default function ReportsDashboard() {
         throw new Error(`Gagal memuat data laporan (${res.status}): ${txt}`);
       }
       const json = (await res.json()) as ReportResponse;
-      setData(json);
+      if (request === latest.current) setData(json);
     } catch (e: any) {
+      if (request !== latest.current) return;
       setError(e.message || "Terjadi kesalahan saat memuat data laporan.");
       setData(null);
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
-  }, []);
-
-  // Initialize with today's local date
-  useEffect(() => {
-    const today = getTodayLocalDate();
-    setFrom(today);
-    setTo(today);
   }, []);
 
   // When from/to change, fetch report
@@ -87,7 +74,7 @@ export default function ReportsDashboard() {
     data &&
     (data.summary.transactionCount > 0 ||
       data.summary.revenue > 0 ||
-      data.daily.length > 0 ||
+      data.daily.some(day => day.amount > 0) ||
       data.topProducts.length > 0);
 
   return (

@@ -173,6 +173,7 @@ export async function addCustomerPointsInTx(
   note?: string,
   type: "EARN" | "REDEEM" | "ADJUSTMENT" = "EARN"
 ) {
+  await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${customerId} FOR UPDATE`;
   const customer = await tx.customer.findUnique({ where: { id: customerId } });
   if (!customer) return;
 

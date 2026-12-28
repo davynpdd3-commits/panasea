@@ -14,13 +14,7 @@ interface DateFilterProps {
   selectedRange?: DateRange;
 }
 
-// Local date format YYYY-MM-DD to prevent UTC off-by-one in Asia/Jakarta
-function formatLocalDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
+import { businessDay, DAY } from "@/lib/business-day";
 
 // Indonesian readable date display
 function formatReadableDate(iso: string): string {
@@ -47,24 +41,21 @@ export default function DateFilter({ onChange }: DateFilterProps) {
       setPreset(p);
       const today = new Date();
       if (p === "today") {
-        const iso = formatLocalDate(today);
+        const iso = businessDay(today);
         setActiveLabel("Hari Ini");
         onChange({ from: iso, to: iso });
       } else if (p === "last7") {
-        const toDate = formatLocalDate(today);
-        const fromDateObj = new Date(today);
-        fromDateObj.setDate(today.getDate() - 6);
-        const fromDate = formatLocalDate(fromDateObj);
+        const toDate = businessDay(today);
+        const fromDate = businessDay(new Date(today.getTime() - 6 * DAY));
         setActiveLabel("7 Hari Terakhir");
         onChange({ from: fromDate, to: toDate });
       } else if (p === "month") {
-        const start = new Date(today.getFullYear(), today.getMonth(), 1);
-        const startISO = formatLocalDate(start);
-        const todayISO = formatLocalDate(today);
+        const startISO = businessDay(today).slice(0, 8) + "01";
+        const todayISO = businessDay(today);
         setActiveLabel("Bulan Ini");
         onChange({ from: startISO, to: todayISO });
       } else if (p === "custom") {
-        const iso = formatLocalDate(today);
+        const iso = businessDay(today);
         if (!customFrom) setCustomFrom(iso);
         if (!customTo) setCustomTo(iso);
       }
@@ -75,7 +66,7 @@ export default function DateFilter({ onChange }: DateFilterProps) {
   // Initialize with "today" on mount
   useEffect(() => {
     handlePreset("today");
-    const todayISO = formatLocalDate(new Date());
+    const todayISO = businessDay(new Date());
     setCustomFrom(todayISO);
     setCustomTo(todayISO);
     // eslint-disable-next-line react-hooks/exhaustive-deps

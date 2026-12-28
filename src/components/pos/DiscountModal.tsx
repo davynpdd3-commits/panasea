@@ -59,7 +59,7 @@ export function DiscountModal({ onClose }: DiscountModalProps) {
       setValue(defaultVal);
       setCustomInputValue(String(defaultVal));
     } else {
-      const defaultVal = 5000;
+      const defaultVal = Math.min(cartSubtotal, 5000);
       setValue(defaultVal);
       setCustomInputValue(String(defaultVal));
     }
@@ -122,8 +122,7 @@ export function DiscountModal({ onClose }: DiscountModalProps) {
                   key={preset}
                   type="button"
                   onClick={() => {
-                    setValue(preset);
-                    setCustomInputValue(String(preset));
+                    handleCustomChange(String(preset));
                   }}
                   className={`py-2 px-2 rounded-lg text-xs font-semibold transition-all border ${
                     isSelected

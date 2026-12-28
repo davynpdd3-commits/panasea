@@ -1,3 +1,4 @@
+import { businessDay, dayStart } from "@/lib/business-day";
 import { db } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { ConflictError, NotFoundError } from "@/lib/errors";
@@ -8,6 +9,8 @@ import { addCustomerPointsInTx } from "@/lib/services/customer-service";
 export type OrderStatus = "DRAFT" | "HELD" | "OPEN" | "CANCELLED" | "COMPLETED";
 
 export interface CreateOrderInput {
+  existingOrderId?: string;
+  expectedUpdatedAt?: string;
   cashierId: string;
   customerId?: string | null;
   status: OrderStatus;
@@ -31,33 +34,15 @@ export interface UpdateOrderStatusInput {
   status: OrderStatus;
 }
 
-export async function generateOrderNumber(): Promise<string> {
-  const date = new Date();
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  const datePrefix = `PS-${year}${month}${day}`;
-
-  const lastOrder = await db.order.findFirst({
-    where: {
-      orderNumber: {
-        startsWith: datePrefix,
-      },
-    },
-    orderBy: {
-      orderNumber: "desc",
-    },
-  });
-
-  let sequence = 1;
-  if (lastOrder) {
-    const lastSequence = parseInt(lastOrder.orderNumber.split("-")[2] || "0", 10);
-    if (!isNaN(lastSequence)) {
-      sequence = lastSequence + 1;
-    }
-  }
-
-  return `${datePrefix}-${String(sequence).padStart(3, "0")}`;
+async function generateOrderNumber(tx: Prisma.TransactionClient) {
+  const day = businessDay().replace(/-/g, "");
+  const prefix = "PS-" + day + "-";
+  // Serialize the daily sequence across registers, including after ticket 999.
+  await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(${Number(day)}::bigint)`;
+  const [last] = await tx.$queryRaw<{seq: number}[]>`
+    SELECT COALESCE(MAX(split_part("orderNumber", '-', 3)::int), 0) AS seq
+    FROM "Order" WHERE "orderNumber" ~ ${"^" + prefix + "[0-9]+$"}`;
+  return prefix + String((last?.seq ?? 0) + 1).padStart(3, "0");
 }
 
 export async function createOrder(input: CreateOrderInput) {
@@ -68,16 +53,17 @@ export async function createOrder(input: CreateOrderInput) {
     input.items.map(async (item) => {
       const product = await db.product.findUniqueOrThrow({
         where: { id: item.productId },
-        include: { variants: true },
+        include: { variants: { where: { isActive: true } } },
       });
       
+      if (!product.isActive) throw new ConflictError("Produk sudah tidak aktif.");
       let unitPrice = product.price;
       if (item.variantId) {
         const variant = product.variants.find((v) => v.id === item.variantId);
-        if (!variant) throw new Error("Variant not found on product");
+        if (!variant) throw new ConflictError("Varian tidak tersedia.");
         unitPrice = variant.price;
       } else if (product.variants.length > 0) {
-        throw new Error("Product requires variant selection");
+        throw new ConflictError("Pilih varian produk.");
       }
 
       let itemAddonsTotal = 0;
@@ -92,7 +78,7 @@ export async function createOrder(input: CreateOrderInput) {
             },
             include: { addon: true },
           });
-          if (!productAddon) throw new Error("Addon not available for product");
+          if (!productAddon?.addon.isActive) throw new ConflictError("Tambahan tidak tersedia.");
           
           itemAddonsTotal += productAddon.addon.price;
           return {
@@ -139,11 +125,7 @@ export async function createOrder(input: CreateOrderInput) {
     combinedNotes = combinedNotes ? `${discountTag} ${combinedNotes}` : discountTag;
   }
 
-  const orderNumber = await generateOrderNumber();
-
-  const order = await db.order.create({
-    data: {
-      orderNumber,
+  const data = {
       status: input.status,
       cashierId: input.cashierId,
       customerId: input.customerId || null,
@@ -154,8 +136,8 @@ export async function createOrder(input: CreateOrderInput) {
       items: {
         create: processedItems,
       },
-    },
-    include: {
+  };
+  const include = {
       payment: true,
       customer: {
         select: {
@@ -182,15 +164,30 @@ export async function createOrder(input: CreateOrderInput) {
           name: true,
         },
       },
-    },
+  } as const;
+  return db.$transaction(async tx => {
+    if (input.existingOrderId) {
+      const id = input.existingOrderId;
+      const claimed = await tx.order.updateMany({
+        where: {
+          id, cashierId: input.cashierId, status: { in: ["OPEN", "DRAFT", "HELD"] },
+          updatedAt: input.expectedUpdatedAt ? new Date(input.expectedUpdatedAt) : undefined,
+          OR: [{ payment: null }, { payment: { status: "CANCELLED" } }],
+        },
+        data: { status: input.status },
+      });
+      if (!claimed.count) throw new ConflictError("Pesanan sudah berubah. Muat ulang sebelum melanjutkan.");
+      await tx.orderItem.deleteMany({ where: { orderId: id } });
+      return tx.order.update({ where: { id }, data, include });
+    }
+    const orderNumber = await generateOrderNumber(tx);
+    return tx.order.create({ data: { ...data, orderNumber }, include });
   });
-
-  return order;
 }
 
-export async function updateOrderStatus(orderId: string, status: OrderStatus) {
+export async function updateOrderStatus(orderId: string, status: OrderStatus, cashierId: string, expectedUpdatedAt?: string) {
   const order = await db.order.update({
-    where: { id: orderId },
+    where: { id: orderId, cashierId, updatedAt: expectedUpdatedAt ? new Date(expectedUpdatedAt) : undefined, status: { in: ["DRAFT", "HELD", "OPEN"] }, OR: [{ payment: null }, { payment: {status: "CANCELLED"} }] },
     data: { status },
   });
   return order;
@@ -261,17 +258,15 @@ export async function listOrders(params: ListOrdersParams) {
   }
 
   if (params.from || params.to) {
-    where.createdAt = {};
-    if (params.from) {
-      const [year, month, day] = params.from.split("-").map(Number);
-      const fromDate = new Date(Date.UTC(year!, month! - 1, day!) - 7 * 60 * 60 * 1000);
-      where.createdAt.gte = fromDate;
-    }
-    if (params.to) {
-      const [year, month, day] = params.to.split("-").map(Number);
-      const toDate = new Date(Date.UTC(year!, month! - 1, day! + 1) - 7 * 60 * 60 * 1000 - 1);
-      where.createdAt.lte = toDate;
-    }
+    const range = {
+      gte: params.from ? dayStart(params.from) : undefined,
+      lt: params.to ? dayStart(params.to, 1) : undefined,
+    };
+    where.OR = [
+      { payment: { paidAt: range } },
+      { payment: null, createdAt: range },
+      { payment: { paidAt: null }, createdAt: range },
+    ];
   }
 
   const [total, items] = await Promise.all([
@@ -347,7 +342,7 @@ export async function validateStockForOrderItems(
         })
       : null;
 
-    if (!recipe) {
+    if (!recipe?.isActive) {
       recipe = await db.recipe.findFirst({
         where: {
           productId: item.productId,
@@ -429,7 +424,7 @@ export async function refundOrder(params: {
     const updatedNotes = order.notes ? `${refundTag} ${order.notes}` : refundTag;
 
     const updatedOrder = await tx.order.update({
-      where: { id: order.id },
+      where: { id: order.id, status: "COMPLETED" },
       data: {
         status: "CANCELLED",
         notes: updatedNotes,
@@ -456,45 +451,16 @@ export async function refundOrder(params: {
       },
     });
 
-    // 3. Restock inventory for every item using recipe system
-    for (const item of order.items) {
-      let recipe = item.variantId
-        ? await tx.recipe.findUnique({
-            where: {
-              productId_variantId: {
-                productId: item.productId,
-                variantId: item.variantId,
-              },
-            },
-            include: { items: { include: { ingredient: { include: { unit: true } } } } },
-          })
-        : null;
-
-      if (!recipe) {
-        recipe = await tx.recipe.findFirst({
-          where: {
-            productId: item.productId,
-            variantId: null,
-            isActive: true,
-          },
-          include: { items: { include: { ingredient: { include: { unit: true } } } } },
-        });
-      }
-
-      if (!recipe || !recipe.isActive) continue;
-
-      for (const rItem of recipe.items) {
-        const returnQty = rItem.quantity * item.quantity;
-        await recordMovementInTx(tx, {
-          ingredientId: rItem.ingredientId,
-          type: "STOCK_IN",
-          quantity: returnQty,
-          referenceType: "REFUND",
-          referenceId: order.id,
-          note: `Pengembalian stok dari refund pesanan ${order.orderNumber}`,
-          createdById: params.cashierId,
-        });
-      }
+    // Reverse the actual stock movements even if the recipe changed after sale.
+    const movements = await tx.inventoryMovement.findMany({
+      where: { referenceType: "SALE", referenceId: order.id, type: "STOCK_OUT" },
+    });
+    for (const movement of movements) {
+      await recordMovementInTx(tx, {
+        ingredientId: movement.ingredientId, quantity: movement.quantity,
+        type: "STOCK_IN", referenceType: "REFUND", referenceId: order.id,
+        note: "Refund " + order.orderNumber, createdById: params.cashierId,
+      });
     }
 
     // 4. If customer had earned points from this order, rollback points
@@ -512,7 +478,7 @@ export async function refundOrder(params: {
       }
     }
 
-    return updatedOrder;
+    return { ...updatedOrder, payment: { ...order.payment!, status: "CANCELLED" } };
   });
 }
 

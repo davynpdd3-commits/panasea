@@ -138,7 +138,11 @@ export function PosProvider({
     const remaining = cart.filter((item) => item.id !== id);
     setCart(remaining);
     // A cart-level discount must never carry over to a new order.
-    if (remaining.length === 0) setDiscountState(null);
+    if (remaining.length === 0) {
+      setDiscountState(null);
+      setHeldOrderId(null);
+      setSelectedCustomer(null);
+    }
   };
 
   const clearDiscount = () => {

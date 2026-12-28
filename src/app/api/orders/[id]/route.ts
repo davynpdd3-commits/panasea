@@ -9,7 +9,8 @@ import { updateOrderStatus, getOrderById } from "@/lib/services/order-service";
 export const dynamic = "force-dynamic";
 
 const updateOrderStatusSchema = z.object({
-  status: z.enum(["DRAFT", "HELD", "OPEN", "CANCELLED", "COMPLETED"]),
+  expectedUpdatedAt: z.string().datetime().optional(),
+  status: z.enum(["DRAFT", "HELD", "OPEN", "CANCELLED"]),
 });
 
 export const GET = apiHandler(async (
@@ -42,10 +43,8 @@ export const PATCH = apiHandler(async (
     throw new NotFoundError("Pesanan");
   }
 
-  // Optional: Add logic here to deduct inventory if transitioning to COMPLETED
-  // But for Batch 5, we keep it simple.
 
-  const order = await updateOrderStatus(params.id, input.status);
+  const order = await updateOrderStatus(params.id, input.status, session.user.id, input.expectedUpdatedAt);
 
   return ok(order);
 });

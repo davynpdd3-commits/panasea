@@ -45,7 +45,7 @@ export function ReceiptModal({
   };
 
   const orderDate = order?.createdAt
-    ? new Date(order.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta",
+    ? new Date(order.payment?.paidAt ?? order.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta",
         day: "2-digit",
         month: "2-digit",
         year: "numeric",

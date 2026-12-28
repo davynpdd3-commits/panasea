@@ -20,7 +20,9 @@ const orderItemSchema = z.object({
 });
 
 const createOrderSchema = z.object({
-  status: z.enum(["DRAFT", "HELD", "OPEN", "CANCELLED", "COMPLETED"]),
+  status: z.enum(["DRAFT", "HELD", "OPEN"]),
+  existingOrderId: z.string().min(1).optional(),
+  expectedUpdatedAt: z.string().datetime().optional(),
   customerId: z.string().nullable().optional(),
   notes: z.string().optional(),
   discountType: z.enum(["PERCENT", "FIXED"]).optional(),
