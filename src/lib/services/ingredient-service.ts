@@ -50,7 +50,7 @@ export async function listIngredients(params: IngredientListParams) {
     include: { unit: true },
     orderBy: { name: "asc" },
   });
-  const low = all.filter((i) => i.currentStock <= i.minimumStock);
+  const low = all.filter((i) => i.isActive && i.currentStock <= i.minimumStock);
   const items = low.slice((params.page - 1) * params.pageSize, params.page * params.pageSize);
   return { items: items.map(withLowFlag), total: low.length, page: params.page, pageSize: params.pageSize };
 }

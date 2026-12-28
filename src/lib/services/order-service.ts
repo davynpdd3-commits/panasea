@@ -263,13 +263,13 @@ export async function listOrders(params: ListOrdersParams) {
   if (params.from || params.to) {
     where.createdAt = {};
     if (params.from) {
-      const fromDate = new Date(params.from);
-      fromDate.setHours(0, 0, 0, 0);
+      const [year, month, day] = params.from.split("-").map(Number);
+      const fromDate = new Date(Date.UTC(year!, month! - 1, day!) - 7 * 60 * 60 * 1000);
       where.createdAt.gte = fromDate;
     }
     if (params.to) {
-      const toDate = new Date(params.to);
-      toDate.setHours(23, 59, 59, 999);
+      const [year, month, day] = params.to.split("-").map(Number);
+      const toDate = new Date(Date.UTC(year!, month! - 1, day! + 1) - 7 * 60 * 60 * 1000 - 1);
       where.createdAt.lte = toDate;
     }
   }

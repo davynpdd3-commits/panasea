@@ -80,6 +80,7 @@ export default async function DashboardPage() {
             </h2>
             <span className="text-xs text-ink-muted">
               {new Date().toLocaleDateString("id-ID", {
+          timeZone: "Asia/Jakarta",
                 weekday: "long",
                 day: "numeric",
                 month: "long",

@@ -62,7 +62,7 @@ function LoginForm() {
 
     if (!trimmedEmail) {
       errors.email = "Email wajib diisi.";
-    } else if (!EMAIL_REGEX.test(trimmedEmail)) {
+    } else if (trimmedEmail.includes("..") || !EMAIL_REGEX.test(trimmedEmail)) {
       errors.email = "Format email tidak valid (contoh: nama@panasea.com).";
     }
 
@@ -250,7 +250,7 @@ function LoginForm() {
 
         {/* Security & Version Note */}
         <div className="mt-6 text-center text-xs text-ink-subtle">
-          <p>Dilindungi sesi aman HttpOnly &bull; PANASEA POS</p>
+          <p>PANASEA POS</p>
         </div>
       </div>
     </div>

@@ -249,7 +249,7 @@ export function TransactionsView({ initialData, storeSettings }: TransactionsVie
                         {order.orderNumber}
                       </td>
                       <td className="py-3.5 px-4 text-ink-muted whitespace-nowrap text-xs">
-                        {new Date(order.createdAt).toLocaleString("id-ID", {
+                        {new Date(order.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta",
                           day: "2-digit",
                           month: "short",
                           year: "numeric",

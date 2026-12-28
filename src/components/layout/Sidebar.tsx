@@ -101,9 +101,7 @@ export function Sidebar({ className, onNavigate, permissions = [] }: SidebarProp
         })}
       </ul>
 
-      <p className="px-5 py-4 text-xs leading-relaxed text-coffee-300">
-        Modul lainnya menyusul pada batch pengembangan berikutnya.
-      </p>
+
     </nav>
   );
 }

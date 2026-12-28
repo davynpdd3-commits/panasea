@@ -135,7 +135,7 @@ export default function ReportsDashboard() {
             <SummaryCard
               title="Total Omzet"
               value={formatIDR(0)}
-              subtitle="Pendapatan kotor (PAID)"
+              subtitle="Total pembayaran lunas"
               icon={<TrendingUp className="w-5 h-5" />}
             />
             <SummaryCard
@@ -173,7 +173,7 @@ export default function ReportsDashboard() {
             <SummaryCard
               title="Total Omzet"
               value={formatIDR(data.summary.revenue)}
-              subtitle="Pendapatan kotor (PAID)"
+              subtitle="Total pembayaran lunas"
               icon={<TrendingUp className="w-5 h-5" />}
             />
             <SummaryCard

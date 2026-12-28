@@ -236,7 +236,7 @@ export function IngredientDetailManager({ ingredientId, canManage }: { ingredien
       <div className="mb-6 flex items-center justify-between">
         <h1 className="font-display text-xl text-ink">{ingredient.name}</h1>
         <div className="flex items-center gap-3">
-          <LowStockBadge isLow={ingredient.isLow} />
+          <LowStockBadge empty={ingredient.currentStock <= 0} isLow={ingredient.isLow} />
           <StatusBadge active={ingredient.isActive} />
         </div>
       </div>

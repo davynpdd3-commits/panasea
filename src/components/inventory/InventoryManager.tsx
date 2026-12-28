@@ -57,12 +57,12 @@ const emptyForm = (defaultUnitId: string): FormState => ({
   initialStock: "",
 });
 
-export function InventoryManager({ canManage }: { canManage: boolean }) {
+export function InventoryManager({ canManage, initialLow }: { canManage: boolean; initialLow: boolean }) {
   const { showToast } = useToast();
   const [units, setUnits] = useState<Unit[]>([]);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [status, setStatus] = useState<StatusFilter>("all");
+  const [status, setStatus] = useState<StatusFilter>(initialLow ? "low" : "all");
   const [page, setPage] = useState(1);
   const pageSize = 15;
 
@@ -215,7 +215,7 @@ export function InventoryManager({ canManage }: { canManage: boolean }) {
                       ? `Rp ${(ingredient.cost * ingredient.currentStock).toLocaleString("id-ID")}`
                       : "—"}
                   </td>
-                  <td className="py-2.5"><LowStockBadge isLow={ingredient.isLow} /></td>
+                  <td className="py-2.5"><LowStockBadge empty={ingredient.currentStock <= 0} isLow={ingredient.isLow} /></td>
                   <td className="py-2.5"><StatusBadge active={ingredient.isActive} /></td>
                   <td className="py-2.5">
                     <div className="flex items-center gap-2">

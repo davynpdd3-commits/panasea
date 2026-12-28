@@ -177,9 +177,8 @@ export async function listShifts(params: {
 
 /** Helper used by dashboard to fetch owner‑only aggregates */
 export async function getOwnerDashboardStats() {
-  const today = new Date();
-  const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  startOfDay.setHours(0, 0, 0, 0);
+  const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  const startOfDay = new Date(today + "T00:00:00+07:00");
 
   // Completed (PAID) payments today
   const paymentsToday = await db.payment.aggregate({

@@ -256,7 +256,7 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
             {activeShift ? (
               <div className="flex items-center gap-1.5 text-emerald-700 font-medium">
                 <Unlock className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Shift Aktif ({new Date(activeShift.startTime).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })})</span>
+                <span>Shift Aktif ({new Date(activeShift.openedAt ?? activeShift.startTime).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })})</span>
               </div>
             ) : (
               <div className="flex items-center gap-1.5 text-amber-700 font-medium">
@@ -406,7 +406,7 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => {
+                      aria-label="Kurangi jumlah" onClick={() => {
                         if (item.quantity <= 1) {
                           removeCartItem(item.id);
                         } else {
@@ -424,7 +424,7 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
 
                     <button
                       type="button"
-                      onClick={() => updateCartItem(item.id, { quantity: item.quantity + 1 })}
+                      aria-label="Tambah jumlah" onClick={() => updateCartItem(item.id, { quantity: item.quantity + 1 })}
                       className="w-7 h-7 rounded-lg bg-surface border border-border flex items-center justify-center text-ink hover:bg-cream active:scale-95 transition-all"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -433,7 +433,7 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
 
                   <button
                     type="button"
-                    onClick={() => removeCartItem(item.id)}
+                    aria-label="Hapus item" onClick={() => removeCartItem(item.id)}
                     className="p-1.5 text-ink-subtle hover:text-warning hover:bg-red-50 rounded-lg transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />

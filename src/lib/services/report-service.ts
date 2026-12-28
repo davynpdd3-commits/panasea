@@ -7,7 +7,8 @@ import { db } from '@/lib/db';
  */
 function parseLocalDate(iso: string): Date {
   const [y = 2026, m = 1, d = 1] = iso.split('-').map(Number);
-  return new Date(y, m - 1, d);
+  // Report dates are selected in Asia/Jakarta. Avoid depending on server TZ.
+  return new Date(Date.UTC(y, m - 1, d) - 7 * 60 * 60 * 1000);
 }
 
 /**
@@ -16,16 +17,15 @@ function parseLocalDate(iso: string): Date {
  */
 function parseDateRange(from?: string, to?: string) {
   const now = new Date();
-  const defaultFrom = new Date(now);
-  defaultFrom.setDate(now.getDate() - 30);
-  defaultFrom.setHours(0, 0, 0, 0);
-
+  const jakartaToday = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(now);
+  const [year, month, day] = jakartaToday.split("-").map(Number);
+  const defaultFrom = new Date(Date.UTC(year!, month! - 1, day! - 30) - 7 * 60 * 60 * 1000);
   const start = from ? parseLocalDate(from) : defaultFrom;
-  start.setHours(0, 0, 0, 0);
-
-  const end = to ? parseLocalDate(to) : new Date(now);
-  end.setHours(23, 59, 59, 999);
-
+  const end = to
+    ? new Date(parseLocalDate(to).getTime() + 24 * 60 * 60 * 1000 - 1)
+    : now;
   return { start, end };
 }
 
@@ -72,15 +72,22 @@ export async function getDailySales(params: { from?: string; to?: string }) {
   const dailyMap: { [key: string]: number } = {};
   payments.forEach((p) => {
     if (!p.createdAt) return; // safety check
-    const iso = p.createdAt.toISOString();
-    const day: string = iso.slice(0, 10); // YYYY-MM-DD
+    const day = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(p.createdAt);
     dailyMap[day] = (dailyMap[day] ?? 0) + p.amount;
   });
 
-  // Convert to sorted array
-  const daily = Object.entries(dailyMap)
-    .map(([date, amount]) => ({ date, amount }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+  // Include days without sales so averages and chart dates match the selected period.
+  const daily: { date: string; amount: number }[] = [];
+  const lastDay = new Date(end);
+  const startDay = new Date(start);
+  for (let cursor = startDay; cursor <= lastDay; cursor = new Date(cursor.getTime() + 24 * 60 * 60 * 1000)) {
+    const date = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(cursor);
+    daily.push({ date, amount: dailyMap[date] ?? 0 });
+  }
 
   return daily;
 }
