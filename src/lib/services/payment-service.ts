@@ -22,14 +22,15 @@ export interface QrisPaymentInput {
 export interface ConfirmQrisInput {
   paymentId: string;
   confirmedById: string;
+  verifiedAmount: number;
 }
 
 // ─── Helpers ────────────────────────────────────
 
 /** Fetch a payable order with full includes, or throw. */
-async function getPayableOrder(orderId: string) {
+async function getPayableOrder(orderId: string, cashierId: string) {
   const order = await db.order.findUnique({
-    where: { id: orderId },
+    where: { id: orderId, cashierId },
     include: {
       payment: true,
       items: {
@@ -87,7 +88,7 @@ function recalculateOrderTotal(order: {
 // ─── Cash Payment (atomic) ──────────────────────
 
 export async function processCashPayment(input: CashPaymentInput) {
-  const order = await getPayableOrder(input.orderId);
+  const order = await getPayableOrder(input.orderId, input.cashierId);
 
   // Recalculate total server-side
   const { subtotal, discount, grandTotal, tax, serviceCharge } = recalculateOrderTotal(order);
@@ -178,7 +179,7 @@ export async function processCashPayment(input: CashPaymentInput) {
 // ─── QRIS Initiate (create PENDING payment) ─────
 
 export async function initiateQrisPayment(input: QrisPaymentInput) {
-  const order = await getPayableOrder(input.orderId);
+  const order = await getPayableOrder(input.orderId, input.cashierId);
   const { subtotal, discount, grandTotal, tax, serviceCharge } = recalculateOrderTotal(order);
 
   return db.$transaction(async tx => {
@@ -201,7 +202,7 @@ export async function initiateQrisPayment(input: QrisPaymentInput) {
 
 export async function confirmQrisPayment(input: ConfirmQrisInput) {
   const payment = await db.payment.findUnique({
-    where: { id: input.paymentId },
+    where: { id: input.paymentId, createdById: input.confirmedById },
     include: {
       order: {
         include: {
@@ -224,6 +225,9 @@ export async function confirmQrisPayment(input: ConfirmQrisInput) {
   }
   if (payment.status !== "PENDING") {
     throw new ConflictError(`Pembayaran dengan status "${payment.status}" tidak dapat dikonfirmasi.`);
+  }
+  if (payment.amount !== input.verifiedAmount || payment.order.grandTotal !== payment.amount) {
+    throw new ConflictError("Nominal berubah. Periksa kembali pesanan dan dana yang masuk.");
   }
   if (payment.order.status !== "OPEN" || payment.paymentMethod !== "QRIS") {
     throw new ConflictError("Pesanan tidak lagi menunggu QRIS.");
@@ -292,9 +296,9 @@ export async function confirmQrisPayment(input: ConfirmQrisInput) {
 
 // ─── Cancel QRIS (from PENDING) ─────────────────
 
-export async function cancelQrisPayment(paymentId: string) {
+export async function cancelQrisPayment(paymentId: string, cashierId: string) {
   const payment = await db.payment.findUnique({
-    where: { id: paymentId },
+    where: { id: paymentId, createdById: cashierId },
   });
 
   if (!payment) throw new NotFoundError("Pembayaran");

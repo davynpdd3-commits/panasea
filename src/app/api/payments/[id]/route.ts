@@ -37,9 +37,10 @@ export const GET = apiHandler(async (
   });
 });
 
-const updatePaymentSchema = z.object({
-  action: z.enum(["confirm", "cancel"]),
-});
+const updatePaymentSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("confirm"), merchantVerified: z.literal(true), verifiedAmount: z.number().int().positive() }),
+  z.object({ action: z.literal("cancel") }),
+]);
 
 export const PATCH = apiHandler(async (
   request: NextRequest,
@@ -55,12 +56,13 @@ export const PATCH = apiHandler(async (
     const result = await confirmQrisPayment({
       paymentId: params.id,
       confirmedById: session.user.id,
+      verifiedAmount: input.verifiedAmount,
     });
     return ok(result);
   }
 
   // cancel
-  const result = await cancelQrisPayment(params.id);
+  const result = await cancelQrisPayment(params.id, session.user.id);
   return ok(result);
 });
 
