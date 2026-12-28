@@ -57,7 +57,7 @@ export default async function PosPage() {
   ]);
 
   return (
-    <div className="-mx-4 -my-6 h-[calc(100dvh-4rem)] md:-m-8">
+    <div className="h-full">
       <PosLayout
         categories={categories}
         products={products}

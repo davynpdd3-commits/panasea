@@ -266,14 +266,14 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
   };
 
   return (
-    <div className="flex h-full min-h-[490px] flex-col relative bg-surface">
+    <div className="flex h-full min-h-[610px] flex-col relative bg-surface">
       {isSubmitting && <div className="fixed inset-0 z-[60] cursor-wait bg-black/10" aria-label="Memproses pesanan" />}
       {/* Header */}
       <div className="p-4 border-b border-border bg-surface shrink-0">
         <div className="flex flex-wrap gap-1 items-center justify-between">
           <div>
             <h2 className="font-display text-lg text-ink font-semibold">
-              {heldOrderId ? "Mengubah Pesanan" : "Pesanan Kasir"}
+              {heldOrderId ? "Mengubah Pesanan" : "Pesanan"}
             </h2>
             <p className="text-xs text-ink-muted">
               {cart.length > 0 ? `${cart.reduce((s, i) => s + i.quantity, 0)} item dalam keranjang` : "Keranjang kosong"}
@@ -395,7 +395,7 @@ export function PosCart({ initialHeldOrders, storeSettings, initialActiveShift }
           <div className="w-16 h-16 rounded-full bg-cream border border-border/70 flex items-center justify-center mb-3">
             <FileText className="w-8 h-8 text-ink-muted/40" />
           </div>
-          <p className="font-medium text-ink">Belum Ada Item</p>
+          <p className="font-medium text-ink">Belum ada pesanan</p>
           <p className="text-xs text-ink-muted mt-1 max-w-[200px]">
             Pilih produk di Katalog untuk memulai pesanan.
           </p>

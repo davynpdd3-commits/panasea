@@ -4,7 +4,7 @@ import { menu } from "@/lib/panasea-menu";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Plus, Search, Trash2, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -230,20 +230,20 @@ export function ProductsManager({ canManage }: { canManage: boolean }) {
       {canManage && (
         <div className="mb-4 flex flex-wrap gap-2">
           <Button onClick={openCreate} disabled={!categories.length}><Plus className="h-4 w-4" />Tambah Produk</Button>
-          <Button variant="secondary" onClick={() => setPreview(true)}>Menu Panasea</Button>
+          <Button variant="secondary" onClick={() => setPreview(true)}><BookOpen size={16} /> Menu Panasea</Button>
         </div>
       )}
       {notice && <p role="status" className="mb-4 rounded-lg bg-surface p-3 text-sm">{notice}</p>}
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap gap-3">
-          <Input placeholder="Cari produk..." value={search} onChange={(e) => setSearch(e.target.value)} className="w-56" />
-          <Select value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setPage(1); }} className="w-44">
+        <div className="product-filters">
+          <Input leftElement={<Search size={16}/>} aria-label="Cari produk" placeholder="Cari produk..." value={search} onChange={(e) => setSearch(e.target.value)} className="w-full pl-9" />
+          <Select aria-label="Kategori produk" value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setPage(1); }} className="w-full">
             <option value="">Semua Kategori</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </Select>
-          <Select value={status} onChange={(e) => { setStatus(e.target.value as StatusFilter); setPage(1); }} className="w-40">
+          <Select aria-label="Status produk" value={status} onChange={(e) => { setStatus(e.target.value as StatusFilter); setPage(1); }} className="w-full">
             <option value="all">Semua Status</option>
             <option value="active">Aktif</option>
             <option value="inactive">Nonaktif</option>
@@ -287,7 +287,7 @@ export function ProductsManager({ canManage }: { canManage: boolean }) {
       )}
       {state.status === "success" && state.items.length > 0 && (
         <>
-          <ul className="divide-y overflow-hidden rounded-xl border bg-surface">
+          <ul className="product-list divide-y overflow-hidden rounded-xl border bg-surface">
             {state.items.map(product => (
               <li key={product.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1 basis-44">
@@ -297,9 +297,9 @@ export function ProductsManager({ canManage }: { canManage: boolean }) {
                 <div className="text-sm font-semibold tabular-nums">{product.price ? formatRupiah(product.price) : "Belum ada harga"}</div>
                 <div className="flex flex-wrap items-center gap-3">
                   <StatusBadge active={product.isActive} />
-                  <Link href={`/products/${product.id}`} className="py-2 text-sm font-medium text-coffee-700 underline">Detail</Link>
+                  <Link href={`/products/${product.id}`} className="px-1 py-2 text-sm font-medium text-coffee-700 hover:underline">Detail</Link>
                   {canManage && (product.isActive
-                    ? <Button variant="secondary" className="text-danger" onClick={() => setDeleteTarget(product)}>Hapus</Button>
+                    ? <Button variant="ghost" className="text-danger hover:bg-danger-bg hover:text-danger" onClick={() => setDeleteTarget(product)}><Trash2 size={16}/>Hapus</Button>
                     : <Button onClick={() => toggleActive(product)}>{product.price ? "Aktifkan" : "Isi harga"}</Button>)}
                 </div>
               </li>
